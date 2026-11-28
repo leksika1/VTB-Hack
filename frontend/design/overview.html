@@ -1,0 +1,757 @@
+<!doctype html>
+<html lang="ru">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Обзор — варианты</title>
+  <style>
+    @font-face{font-family:'VTB Group UI';src:url('/node_modules/@admiral-ds/fonts/VTBGroupUI-Regular.otf') format('opentype');font-weight:400;font-display:swap}
+    @font-face{font-family:'VTB Group UI';src:url('/node_modules/@admiral-ds/fonts/VTBGroupUI-Medium.otf') format('opentype');font-weight:500;font-display:swap}
+    @font-face{font-family:'VTB Group UI';src:url('/node_modules/@admiral-ds/fonts/VTBGroupUI-SemiBold.ttf') format('truetype');font-weight:600;font-display:swap}
+
+    :root {
+      color-scheme: light;
+      --blue: #0062ff;
+      --blue-hover: #0050d1;
+      --navy: #0a2896;
+      --deep: #001b6e;
+      --surface: #ffffff;
+      --background: #f2f4f7;
+      --text: #1a1f29;
+      --secondary: #5c6470;
+      --tertiary: #767f8c;
+      --line: #e3e7ed;
+      --success: #13802f;
+      --success-bg: #e7f6eb;
+      --danger: #d63c3c;
+      --danger-bg: #fdecec;
+      --warning: #9a6100;
+      --warning-bg: #fff4e0;
+      --food: #2549b2;
+      --transport: #197eae;
+      --other: #6a7687;
+    }
+
+    * { box-sizing: border-box; }
+    html { background: #e9edf3; }
+    body {
+      margin: 0;
+      min-width: 320px;
+      color: var(--text);
+      background: #e9edf3;
+      font-family: 'VTB Group UI', system-ui, sans-serif;
+      font-feature-settings: 'tnum' on, 'lnum' on;
+      -webkit-font-smoothing: antialiased;
+    }
+    button, a { font: inherit; }
+    button { color: inherit; }
+    button:focus-visible, a:focus-visible { outline: 3px solid rgba(0,98,255,.3); outline-offset: 2px; }
+    svg { display: block; }
+    .icon {
+      width: 24px;
+      height: 24px;
+      fill: none;
+      stroke: currentColor;
+      stroke-width: 1.75;
+      stroke-linecap: round;
+      stroke-linejoin: round;
+      flex: 0 0 auto;
+    }
+    .icon-sm { width: 18px; height: 18px; }
+    .sr-only { position: absolute; width: 1px; height: 1px; padding: 0; margin: -1px; overflow: hidden; clip: rect(0,0,0,0); white-space: nowrap; border: 0; }
+
+    /* Панель сравнения */
+    .lab-bar {
+      position: sticky;
+      top: 0;
+      z-index: 100;
+      min-height: 68px;
+      display: flex;
+      align-items: center;
+      gap: 24px;
+      padding: 10px 24px;
+      border-bottom: 1px solid #d6dce5;
+      background: rgba(255,255,255,.94);
+      box-shadow: 0 4px 18px rgba(22,34,54,.06);
+      backdrop-filter: blur(14px);
+    }
+    .lab-title { margin-right: auto; font-size: 18px; font-weight: 600; white-space: nowrap; }
+    .lab-group { display: flex; align-items: center; gap: 9px; }
+    .lab-label { color: var(--secondary); font-size: 13px; }
+    .segmented { display: inline-flex; padding: 3px; border: 1px solid var(--line); border-radius: 12px; background: var(--background); }
+    .segmented button {
+      min-width: 44px;
+      height: 38px;
+      padding: 0 14px;
+      border: 0;
+      border-radius: 9px;
+      background: transparent;
+      color: var(--secondary);
+      font-weight: 500;
+      cursor: pointer;
+    }
+    .segmented button:hover { color: var(--text); }
+    .segmented button.active { color: #fff; background: var(--blue); box-shadow: 0 2px 8px rgba(0,98,255,.22); }
+    .workspace { padding: 28px 20px 36px; }
+    .stage-scroll { width: 100%; overflow-x: auto; padding: 3px 3px 22px; }
+    .device-frame {
+      width: 1280px;
+      margin: 0 auto;
+      overflow: hidden;
+      border: 1px solid #dce1e8;
+      border-radius: 18px;
+      background: var(--background);
+      box-shadow: 0 18px 50px rgba(24,36,58,.12);
+    }
+    #stage[data-device="phone"] .device-frame {
+      width: 390px;
+      height: 844px;
+      overflow-x: hidden;
+      overflow-y: auto;
+      border: 8px solid #151a24;
+      border-radius: 44px;
+      scrollbar-width: thin;
+      scrollbar-color: #c8ced8 transparent;
+    }
+    .variant { display: none; }
+    #stage[data-variant="a"] .variant-a,
+    #stage[data-variant="b"] .variant-b,
+    #stage[data-variant="c"] .variant-c { display: block; }
+    .idea {
+      width: min(1280px, 100%);
+      margin: 0 auto;
+      color: var(--secondary);
+      font-size: 14px;
+      line-height: 1.55;
+    }
+    #stage[data-device="phone"] + .idea { width: min(390px, 100%); }
+    .idea-title { display: block; margin-bottom: 4px; color: var(--text); font-weight: 600; }
+    .idea-copy { display: none; }
+    #stage[data-variant="a"] + .idea .idea-a,
+    #stage[data-variant="b"] + .idea .idea-b,
+    #stage[data-variant="c"] + .idea .idea-c { display: block; }
+
+    /* Общая оболочка приложения */
+    .app { min-height: 940px; overflow: hidden; background: var(--background); }
+    .desktop-header {
+      height: 72px;
+      display: flex;
+      align-items: center;
+      gap: 28px;
+      padding: 0 38px;
+      border-bottom: 1px solid var(--line);
+      background: #fff;
+    }
+    .product-mark { display: flex; align-items: center; gap: 12px; flex: 0 0 auto; }
+    .mark {
+      position: relative;
+      width: 32px;
+      height: 32px;
+      overflow: hidden;
+      border-radius: 10px;
+      background: var(--blue);
+      box-shadow: 0 5px 12px rgba(0,98,255,.2);
+    }
+    .mark::before, .mark::after { content: ''; position: absolute; width: 14px; height: 14px; border: 2px solid #fff; border-radius: 50%; top: 7px; }
+    .mark::before { left: 5px; }
+    .mark::after { right: 5px; }
+    .product-name { font-size: 16px; font-weight: 600; white-space: nowrap; }
+    .main-nav { display: flex; height: 100%; align-items: stretch; gap: 5px; }
+    .nav-link {
+      position: relative;
+      display: flex;
+      align-items: center;
+      padding: 0 13px;
+      color: var(--secondary);
+      text-decoration: none;
+      font-size: 14px;
+      font-weight: 500;
+    }
+    .nav-link.active { color: var(--blue); }
+    .nav-link.active::after { content: ''; position: absolute; left: 12px; right: 12px; bottom: 0; height: 3px; border-radius: 3px 3px 0 0; background: var(--blue); }
+    .header-side { display: flex; align-items: center; gap: 12px; margin-left: auto; }
+    .demo-badge { padding: 6px 11px; border-radius: 999px; color: #755100; background: #fff1c8; font-size: 12px; font-weight: 600; }
+    .icon-button { position: relative; width: 44px; height: 44px; display: inline-grid; place-items: center; padding: 0; border: 0; border-radius: 12px; background: transparent; cursor: pointer; }
+    .icon-button:hover { background: var(--background); }
+    .notification-dot { position: absolute; top: 3px; right: 2px; min-width: 18px; height: 18px; display: grid; place-items: center; padding: 0 4px; border: 2px solid #fff; border-radius: 999px; color: #fff; background: var(--danger); font-size: 10px; font-weight: 600; }
+    .profile { display: flex; align-items: center; gap: 9px; padding-left: 5px; }
+    .avatar { display: grid; place-items: center; width: 40px; height: 40px; border-radius: 50%; color: #fff; font-weight: 600; background: #2f6fed; }
+    .avatar.masha { background: #c2552d; }
+    .avatar.nina { background: #18806b; }
+    .profile-name { font-size: 14px; font-weight: 500; }
+    .app-toolbar { height: 68px; display: flex; align-items: center; padding: 0 40px; background: #fff; }
+    .page-title { margin: 0; font-size: 24px; font-weight: 600; }
+    .month-picker { display: flex; align-items: center; gap: 2px; margin-left: auto; }
+    .month-picker .month { min-width: 132px; text-align: center; font-size: 14px; font-weight: 500; }
+
+    .mobile-header, .bottom-tabs { display: none; }
+    .app-main { padding: 0 40px 42px; }
+    .card { border-radius: 20px; background: var(--surface); }
+    .card-pad { padding: 24px; }
+    .card-title-row { display: flex; align-items: center; justify-content: space-between; gap: 16px; margin-bottom: 20px; }
+    .card h2, .card h3 { margin: 0; font-size: 18px; font-weight: 600; }
+    .section-link { color: var(--blue); text-decoration: none; font-size: 14px; font-weight: 500; }
+    .section-link:hover { color: var(--blue-hover); }
+    .muted { color: var(--secondary); }
+    .tertiary { color: var(--tertiary); }
+    .danger { color: var(--danger); }
+    .success { color: var(--success); }
+    .money { font-variant-numeric: tabular-nums lining-nums; white-space: nowrap; }
+    .primary-button, .secondary-button, .pay-button {
+      min-height: 44px;
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      gap: 8px;
+      padding: 0 18px;
+      border-radius: 12px;
+      border: 0;
+      font-weight: 500;
+      cursor: pointer;
+    }
+    .primary-button { color: #fff; background: var(--blue); }
+    .primary-button:hover { background: var(--blue-hover); }
+    .secondary-button { color: var(--blue); background: #e8f1ff; }
+    .secondary-button:hover { background: #dbe9ff; }
+    .pay-button { min-height: 36px; padding: 0 13px; color: var(--blue); background: #e8f1ff; font-size: 13px; }
+    .divider { height: 1px; background: var(--line); }
+    .progress-track { height: 6px; overflow: hidden; border-radius: 999px; background: #e8ebf0; }
+    .progress-fill { height: 100%; border-radius: inherit; background: var(--blue); }
+    .progress-fill.danger-fill { background: var(--danger); }
+    .progress-fill.success-fill { background: var(--success); }
+    .collapsed-row { min-height: 48px; display: flex; align-items: center; gap: 10px; padding-top: 14px; color: var(--secondary); font-size: 14px; font-weight: 500; cursor: pointer; }
+    .list-row { display: flex; align-items: center; gap: 12px; min-width: 0; }
+    .list-row + .list-row { border-top: 1px solid var(--line); }
+    .row-icon { width: 42px; height: 42px; display: grid; place-items: center; border-radius: 13px; color: var(--blue); background: #edf3ff; flex: 0 0 auto; }
+    .row-main { min-width: 0; flex: 1; }
+    .row-title { overflow: hidden; color: var(--text); font-size: 14px; font-weight: 500; text-overflow: ellipsis; white-space: nowrap; }
+    .row-subtitle { margin-top: 3px; overflow: hidden; color: var(--secondary); font-size: 12px; text-overflow: ellipsis; white-space: nowrap; }
+    .row-amount { margin-left: auto; color: var(--text); font-size: 14px; font-weight: 600; text-align: right; white-space: nowrap; }
+    .goal-head { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
+    .goal-value { font-weight: 600; }
+    .goal-progress { height: 9px; margin-top: 14px; }
+    .goal-copy { display: flex; justify-content: space-between; margin-top: 8px; color: var(--secondary); font-size: 12px; }
+
+    /* A — банковское приложение */
+    .a-hero {
+      position: relative;
+      overflow: hidden;
+      min-height: 242px;
+      padding: 34px 38px;
+      border-radius: 24px;
+      color: #fff;
+      background: radial-gradient(circle at 78% 10%, rgba(79,147,255,.48), transparent 33%), linear-gradient(135deg, var(--navy), var(--deep));
+    }
+    .a-hero::after { content: ''; position: absolute; width: 270px; height: 270px; right: 8%; bottom: -215px; border: 1px solid rgba(255,255,255,.2); border-radius: 50%; box-shadow: 0 0 0 45px rgba(255,255,255,.035), 0 0 0 90px rgba(255,255,255,.025); }
+    .eyebrow { color: rgba(255,255,255,.72); font-size: 14px; }
+    .hero-balance { margin-top: 10px; font-size: 48px; font-weight: 600; letter-spacing: -.7px; line-height: 1.05; }
+    .hero-balance .cents { color: rgba(255,255,255,.75); font-size: .62em; }
+    .a-metrics { position: relative; z-index: 1; display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); max-width: 720px; margin-top: 32px; }
+    .a-metric { padding-right: 28px; }
+    .a-metric + .a-metric { padding-left: 28px; border-left: 1px solid rgba(255,255,255,.22); }
+    .metric-label { color: rgba(255,255,255,.66); font-size: 12px; }
+    .metric-value { margin-top: 6px; color: #fff; font-size: 17px; font-weight: 500; }
+    .metric-value.attention { color: #ffd2d2; }
+    .action-dock { display: grid; grid-template-columns: repeat(4, 132px); justify-content: center; gap: 44px; margin: 22px 0 28px; }
+    .circle-action { min-width: 0; padding: 0; border: 0; background: transparent; text-align: center; cursor: pointer; }
+    .circle-action .circle { width: 56px; height: 56px; display: grid; place-items: center; margin: 0 auto 9px; border-radius: 50%; color: var(--blue); background: #fff; box-shadow: 0 6px 18px rgba(28,45,73,.08); transition: transform .18s, box-shadow .18s; }
+    .circle-action:hover .circle { transform: translateY(-2px); box-shadow: 0 8px 22px rgba(28,45,73,.13); }
+    .circle-label { display: block; color: var(--text); font-size: 13px; line-height: 1.25; }
+    .a-grid { display: grid; grid-template-columns: 1.07fr .93fr; gap: 20px; align-items: start; }
+    .stack { display: grid; gap: 20px; }
+    .contribution { padding: 14px 0; }
+    .contribution:first-of-type { padding-top: 0; }
+    .contribution + .contribution { border-top: 1px solid var(--line); }
+    .contribution-head { display: flex; align-items: center; gap: 11px; margin-bottom: 11px; }
+    .contribution .avatar { width: 36px; height: 36px; font-size: 13px; }
+    .person-copy { flex: 1; }
+    .person-name { font-size: 14px; font-weight: 500; }
+    .person-share { margin-top: 2px; color: var(--secondary); font-size: 12px; }
+    .contribution-result { font-size: 13px; font-weight: 600; text-align: right; }
+    .payments-list .list-row, .operations-list .list-row { min-height: 66px; }
+    .category-bar { display: flex; height: 12px; overflow: hidden; border-radius: 999px; background: #e8ebf0; }
+    .category-bar span:nth-child(1) { width: 65.8%; background: var(--food); }
+    .category-bar span:nth-child(2) { width: 24.9%; background: var(--transport); }
+    .category-bar span:nth-child(3) { width: 9.3%; background: var(--other); }
+    .category-legend { display: grid; gap: 13px; margin-top: 18px; }
+    .legend-row { display: grid; grid-template-columns: 10px 1fr auto; align-items: center; gap: 9px; font-size: 13px; }
+    .legend-dot { width: 9px; height: 9px; border-radius: 50%; }
+    .legend-value { font-weight: 500; }
+
+    /* B — семья в центре */
+    .b-app .app-main { padding-top: 0; }
+    .b-hero { display: grid; grid-template-columns: .82fr 1.18fr; gap: 32px; padding: 30px 34px; border: 1px solid #e6eaf0; border-radius: 24px; background: linear-gradient(135deg,#fff,#f7f9fd); }
+    .b-balance { display: flex; flex-direction: column; justify-content: center; }
+    .b-balance .label { color: var(--secondary); font-size: 14px; }
+    .b-balance .amount { margin: 10px 0 20px; color: var(--deep); font-size: 42px; font-weight: 600; letter-spacing: -.6px; }
+    .balance-notes { display: grid; gap: 7px; color: var(--secondary); font-size: 13px; }
+    .balance-notes strong { color: var(--text); font-weight: 500; }
+    .family-hero { display: grid; grid-template-columns: repeat(3, 1fr); gap: 14px; }
+    .family-member { min-width: 0; padding: 17px 11px; border: 1px solid var(--line); border-radius: 18px; background: #fff; text-align: center; }
+    .ring { position: relative; width: 68px; height: 68px; margin: 0 auto 10px; border-radius: 50%; background: conic-gradient(var(--ring-color) var(--ring-value), #e8ebf0 0); }
+    .ring::after { content: ''; position: absolute; inset: 5px; border-radius: 50%; background: #fff; }
+    .ring .avatar { position: absolute; z-index: 1; inset: 9px; width: 50px; height: 50px; }
+    .family-name { font-size: 14px; font-weight: 600; }
+    .family-role { min-height: 16px; margin-top: 2px; color: var(--secondary); font-size: 11px; }
+    .family-status { margin-top: 8px; font-size: 11px; font-weight: 600; white-space: nowrap; }
+    .b-callout { display: flex; align-items: center; gap: 18px; margin-top: 16px; padding: 16px 18px; border: 1px solid #cfe0ff; border-radius: 18px; background: #edf4ff; }
+    .callout-icon { width: 44px; height: 44px; display: grid; place-items: center; border-radius: 14px; color: #fff; background: var(--blue); flex: 0 0 auto; }
+    .callout-copy { flex: 1; }
+    .callout-title { font-size: 16px; font-weight: 600; }
+    .callout-sub { margin-top: 3px; color: var(--secondary); font-size: 12px; }
+    .chip-actions { display: flex; gap: 9px; margin: 16px 0 24px; overflow-x: auto; scrollbar-width: none; }
+    .chip-actions::-webkit-scrollbar { display: none; }
+    .action-chip { min-height: 44px; display: inline-flex; align-items: center; gap: 7px; padding: 0 14px; border: 1px solid var(--line); border-radius: 999px; background: #fff; font-size: 13px; font-weight: 500; white-space: nowrap; cursor: pointer; }
+    .action-chip:hover { border-color: #b9c9df; color: var(--blue); }
+    .payment-strip { display: grid; grid-auto-flow: column; grid-auto-columns: minmax(260px,1fr); gap: 14px; overflow-x: auto; padding-bottom: 4px; scrollbar-width: thin; }
+    .payment-tile { min-height: 160px; padding: 19px; border: 1px solid var(--line); border-radius: 18px; background: #fff; }
+    .payment-tile-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; color: var(--secondary); font-size: 12px; }
+    .date-chip { padding: 5px 9px; border-radius: 999px; color: var(--warning); background: var(--warning-bg); font-weight: 500; }
+    .payment-tile h3 { margin: 17px 0 5px; font-size: 17px; }
+    .payment-amount { font-size: 22px; font-weight: 600; }
+    .payment-detail { margin-top: 8px; color: var(--secondary); font-size: 12px; line-height: 1.35; }
+    .b-content-grid { display: grid; grid-template-columns: .78fr 1.22fr; gap: 20px; margin-top: 20px; align-items: start; }
+    .b-side { display: grid; gap: 20px; }
+    .b-operations .list-row { min-height: 63px; }
+
+    /* C — план месяца */
+    .split-bar{display:flex;height:14px;border-radius:999px;overflow:hidden;background:#e3e7ed;margin:22px 0 14px;gap:3px}
+    .split-keep{background:#0062ff;border-radius:999px 0 0 999px}
+    .split-plan{background:repeating-linear-gradient(135deg,#ffb84d 0 6px,#ffd08a 6px 12px);border-radius:0 999px 999px 0}
+    .split-legend{display:flex;flex-wrap:wrap;gap:8px 24px;font-size:13px;color:var(--muted, #5c6470)}
+    .split-legend strong{color:#1a1f29;margin-left:4px}
+    .split-legend .dot{display:inline-block;width:10px;height:10px;border-radius:50%;margin-right:8px;vertical-align:0}
+    .split-legend .dot.keep{background:#0062ff}.split-legend .dot.plan{background:#ffb84d}
+    .c-timeline-card { padding: 21px 24px; border-radius: 20px; background: #fff; }
+    .timeline-head { display: flex; align-items: center; justify-content: space-between; gap: 12px; margin-bottom: 16px; }
+    .timeline-title { font-size: 16px; font-weight: 600; }
+    .today-label { color: var(--blue); font-size: 12px; font-weight: 600; }
+    .timeline-scroll { overflow-x: auto; scrollbar-width: thin; }
+    .timeline { position: relative; min-width: 1040px; height: 62px; display: grid; grid-template-columns: repeat(30, 1fr); align-items: start; padding-top: 26px; }
+    .timeline::before { content: ''; position: absolute; top: 17px; left: 16px; right: 16px; height: 2px; background: #dfe4eb; }
+    .day { position: relative; color: var(--tertiary); font-size: 10px; text-align: center; }
+    .day::before { content: ''; position: absolute; top: -13px; left: 50%; width: 5px; height: 5px; border-radius: 50%; background: #bec6d2; transform: translateX(-50%); }
+    .day.spend::before { width: 8px; height: 8px; top: -15px; background: #7ba2e8; }
+    .day.today { color: var(--blue); font-weight: 600; }
+    .day.today::before { width: 15px; height: 15px; top: -18px; border: 4px solid #dbe9ff; background: var(--blue); }
+    .day.payment::before { width: 10px; height: 18px; top: -21px; border: 2px solid #fff; border-radius: 4px; background: var(--warning); box-shadow: 0 0 0 1px var(--warning); }
+    .timeline-event { position: absolute; right: 0; bottom: 0; color: var(--warning); font-size: 10px; font-weight: 500; }
+    .c-hero-grid { display: grid; grid-template-columns: 1.55fr .85fr; gap: 20px; margin-top: 20px; align-items: stretch; }
+    .forecast-card { padding: 26px 28px 20px; border-radius: 20px; background: #fff; }
+    .forecast-summary { display: grid; grid-template-columns: 1fr 1fr; gap: 20px; }
+    .forecast-label { color: var(--secondary); font-size: 13px; }
+    .forecast-amount { margin-top: 7px; font-size: 31px; font-weight: 600; letter-spacing: -.3px; }
+    .forecast-amount.future { color: var(--navy); }
+    .forecast-chart { width: 100%; height: 177px; margin-top: 17px; }
+    .chart-label { fill: #69727f; font: 11px 'VTB Group UI', sans-serif; }
+    .checklist-card { padding: 24px; border-radius: 20px; color: #fff; background: linear-gradient(150deg,#0a2896,#05217f); }
+    .checklist-card h2 { margin: 0 0 14px; font-size: 19px; }
+    .check-item { display: grid; grid-template-columns: 24px 1fr auto; gap: 10px; align-items: start; padding: 15px 0; border-top: 1px solid rgba(255,255,255,.18); }
+    .check-item:first-of-type { border-top: 0; }
+    .check-bullet { width: 24px; height: 24px; display: grid; place-items: center; border: 1px solid rgba(255,255,255,.45); border-radius: 8px; }
+    .check-bullet.done { border-color: rgba(255,255,255,.18); color: #c4d0e9; background: rgba(255,255,255,.12); }
+    .check-title { font-size: 13px; font-weight: 500; line-height: 1.35; }
+    .check-note { margin-top: 4px; color: rgba(255,255,255,.65); font-size: 11px; line-height: 1.35; }
+    .check-action { min-height: 34px; padding: 0 10px; border: 0; border-radius: 9px; color: var(--navy); background: #fff; font-size: 12px; font-weight: 600; cursor: pointer; }
+    .c-quick { margin-top: 16px; }
+    .c-content-grid { display: grid; grid-template-columns: 1.02fr .98fr; gap: 20px; margin-top: 20px; align-items: start; }
+    .c-contributions table { width: 100%; border-collapse: collapse; font-size: 13px; }
+    .c-contributions th { padding: 0 10px 11px; color: var(--secondary); font-size: 11px; font-weight: 500; text-align: left; }
+    .c-contributions th:last-child, .c-contributions td:last-child { text-align: right; }
+    .c-contributions td { padding: 13px 10px; border-top: 1px solid var(--line); vertical-align: middle; }
+    .table-person { display: flex; align-items: center; gap: 9px; }
+    .table-person .avatar { width: 30px; height: 30px; font-size: 11px; }
+    .c-payments { margin-top: 20px; }
+    .c-payments .list-row { min-height: 62px; }
+    .c-right-stack { display: grid; gap: 20px; }
+
+    /* Телефонная композиция */
+    #stage[data-device="phone"] .device-frame { overflow: hidden; }
+    #stage[data-device="phone"] .app { height: 100%; min-height: 0; padding-bottom: 0; overflow: hidden; flex-direction: column; }
+    #stage[data-device="phone"][data-variant="a"] .variant-a,
+    #stage[data-device="phone"][data-variant="b"] .variant-b,
+    #stage[data-device="phone"][data-variant="c"] .variant-c { display: flex; }
+    #stage[data-device="phone"] .desktop-header,
+    #stage[data-device="phone"] .app-toolbar { display: none; }
+    #stage[data-device="phone"] .mobile-header {
+      position: relative;
+      z-index: 5;
+      display: block;
+      padding: 14px 14px 12px;
+      border-bottom: 1px solid var(--line);
+      background: #fff;
+    }
+    .mobile-top { display: flex; align-items: center; gap: 10px; }
+    .mobile-family { min-width: 0; flex: 1; }
+    .mobile-family-name { overflow: hidden; font-size: 15px; font-weight: 600; text-overflow: ellipsis; white-space: nowrap; }
+    .mobile-family-sub { margin-top: 1px; color: var(--secondary); font-size: 11px; }
+    .mobile-profile { width: 38px; height: 38px; font-size: 13px; }
+    .mobile-month { min-height: 44px; display: flex; align-items: center; justify-content: space-between; margin-top: 10px; }
+    .mobile-month h1 { margin: 0; font-size: 22px; }
+    .mobile-month-controls { display: flex; align-items: center; gap: 0; }
+    .mobile-month-controls .month { font-size: 13px; font-weight: 500; }
+    #stage[data-device="phone"] .app-main { min-height: 0; flex: 1; overflow-x: hidden; overflow-y: auto; padding: 12px 12px 26px; }
+    #stage[data-device="phone"] .bottom-tabs {
+      position: static;
+      z-index: 10;
+      display: grid;
+      grid-template-columns: repeat(5,1fr);
+      height: 70px;
+      flex: 0 0 70px;
+      margin-top: 0;
+      border-top: 1px solid var(--line);
+      background: rgba(255,255,255,.97);
+      box-shadow: 0 -5px 18px rgba(20,34,55,.07);
+      backdrop-filter: blur(10px);
+    }
+    .bottom-tab { min-width: 0; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 4px; color: var(--secondary); text-decoration: none; font-size: 9px; }
+    .bottom-tab .icon { width: 21px; height: 21px; }
+    .bottom-tab.active { color: var(--blue); font-weight: 600; }
+    #stage[data-device="phone"] .card-pad { padding: 18px 16px; }
+    #stage[data-device="phone"] .card-title-row { margin-bottom: 15px; }
+    #stage[data-device="phone"] .card h2,
+    #stage[data-device="phone"] .card h3 { font-size: 16px; }
+    #stage[data-device="phone"] .pay-button { min-height: 44px; }
+    #stage[data-device="phone"] .section-link { min-height: 44px; display: inline-flex; align-items: center; }
+
+    #stage[data-device="phone"] .a-hero { min-height: 282px; padding: 24px 18px; border-radius: 20px; }
+    #stage[data-device="phone"] .hero-balance { margin-top: 9px; font-size: 36px; }
+    #stage[data-device="phone"] .a-metrics { max-width: none; margin-top: 28px; }
+    #stage[data-device="phone"] .a-metric { padding-right: 10px; }
+    #stage[data-device="phone"] .a-metric + .a-metric { padding-left: 10px; }
+    #stage[data-device="phone"] .metric-label { min-height: 28px; font-size: 10px; line-height: 1.25; }
+    #stage[data-device="phone"] .metric-value { font-size: 13px; line-height: 1.25; }
+    #stage[data-device="phone"] .action-dock { grid-template-columns: repeat(4,1fr); gap: 4px; margin: 18px -3px 22px; }
+    #stage[data-device="phone"] .circle-action { min-height: 96px; }
+    #stage[data-device="phone"] .circle-action .circle { width: 52px; height: 52px; }
+    #stage[data-device="phone"] .circle-label { font-size: 10px; line-height: 1.2; }
+    #stage[data-device="phone"] .a-grid { grid-template-columns: 1fr; }
+    #stage[data-device="phone"] .a-grid,
+    #stage[data-device="phone"] .a-grid .stack,
+    #stage[data-device="phone"] .a-grid .card { width: 100%; min-width: 0; max-width: 100%; }
+    #stage[data-device="phone"] .a-grid > .stack:last-child { display: contents; }
+    #stage[data-device="phone"] .payments-card { order: 2; }
+    #stage[data-device="phone"] .categories-card { order: 3; }
+    #stage[data-device="phone"] .operations-card { order: 4; }
+    #stage[data-device="phone"] .goal-card { order: 5; }
+    #stage[data-device="phone"] .contributions-card { order: 1; }
+    #stage[data-device="phone"] .contribution-head { flex-wrap: wrap; }
+    #stage[data-device="phone"] .contribution-result { min-width: 0; flex: 0 0 calc(100% - 47px); margin-left: 47px; text-align: left; white-space: normal; }
+    #stage[data-device="phone"] .payments-list .list-row,
+    #stage[data-device="phone"] .operations-list .list-row { min-height: 64px; }
+    #stage[data-device="phone"] .row-title { font-size: 13px; }
+    #stage[data-device="phone"] .row-amount { font-size: 13px; }
+
+    #stage[data-device="phone"] .b-hero { grid-template-columns: 1fr; gap: 20px; padding: 20px 16px; border-radius: 20px; }
+    #stage[data-device="phone"] .b-balance { text-align: center; }
+    #stage[data-device="phone"] .b-balance .amount { margin: 7px 0 12px; font-size: 34px; }
+    #stage[data-device="phone"] .balance-notes { grid-template-columns: 1fr 1fr; gap: 5px; font-size: 11px; }
+    #stage[data-device="phone"] .family-hero { gap: 7px; }
+    #stage[data-device="phone"] .family-member { padding: 12px 5px; }
+    #stage[data-device="phone"] .ring { width: 60px; height: 60px; }
+    #stage[data-device="phone"] .ring .avatar { inset: 8px; width: 44px; height: 44px; font-size: 13px; }
+    #stage[data-device="phone"] .family-status { min-height: 27px; font-size: 9px; white-space: normal; }
+    #stage[data-device="phone"] .b-callout { align-items: flex-start; gap: 10px; padding: 15px; }
+    #stage[data-device="phone"] .b-callout .callout-icon { display: none; }
+    #stage[data-device="phone"] .callout-title { font-size: 14px; line-height: 1.35; }
+    #stage[data-device="phone"] .b-callout { flex-wrap: wrap; }
+    #stage[data-device="phone"] .b-callout .primary-button { width: 100%; }
+    #stage[data-device="phone"] .chip-actions { margin: 14px 0 20px; padding-bottom: 3px; }
+    #stage[data-device="phone"] .payment-strip { grid-auto-columns: 252px; }
+    #stage[data-device="phone"] .b-content-grid { grid-template-columns: 1fr; }
+    #stage[data-device="phone"] .b-content-grid > .b-side { display: contents; }
+    #stage[data-device="phone"] .b-categories { order: 1; }
+    #stage[data-device="phone"] .b-operations { order: 2; }
+    #stage[data-device="phone"] .b-goal { order: 3; }
+
+    #stage[data-device="phone"] .c-timeline-card { padding: 18px 16px; }
+    #stage[data-device="phone"] .timeline { min-width: 720px; }
+    #stage[data-device="phone"] .c-hero-grid { grid-template-columns: 1fr; }
+    #stage[data-device="phone"] .forecast-card { padding: 20px 16px 14px; }
+    #stage[data-device="phone"] .forecast-summary { gap: 8px; }
+    #stage[data-device="phone"] .forecast-amount { font-size: 22px; }
+    #stage[data-device="phone"] .forecast-chart { height: 150px; }
+    #stage[data-device="phone"] .checklist-card { padding: 19px 16px; }
+    #stage[data-device="phone"] .check-item { grid-template-columns: 24px 1fr; }
+    #stage[data-device="phone"] .check-action { grid-column: 2; min-height: 44px; }
+    #stage[data-device="phone"] .c-quick { margin: 14px 0 20px; }
+    #stage[data-device="phone"] .c-content-grid { grid-template-columns: 1fr; }
+    #stage[data-device="phone"] .c-content-grid,
+    #stage[data-device="phone"] .c-content-grid > div,
+    #stage[data-device="phone"] .c-content-grid .card { width: 100%; min-width: 0; max-width: 100%; }
+    #stage[data-device="phone"] .c-content-grid > .c-right-stack { display: contents; }
+    #stage[data-device="phone"] .c-contributions { order: 1; overflow-x: hidden; }
+    #stage[data-device="phone"] .c-payments { order: 2; margin-top: 0; }
+    #stage[data-device="phone"] .c-categories { order: 3; }
+    #stage[data-device="phone"] .c-operations { order: 4; }
+    #stage[data-device="phone"] .c-goal { order: 5; }
+    #stage[data-device="phone"] .c-contributions th,
+    #stage[data-device="phone"] .c-contributions td { padding-left: 4px; padding-right: 4px; }
+    #stage[data-device="phone"] .c-contributions table { width: 100%; table-layout: fixed; }
+    #stage[data-device="phone"] .c-contributions th:nth-child(1) { width: 34%; }
+    #stage[data-device="phone"] .c-contributions th:nth-child(2) { width: 22%; }
+    #stage[data-device="phone"] .c-contributions th:nth-child(3) { width: 44%; }
+    #stage[data-device="phone"] .c-contributions th { font-size: 9px; }
+    #stage[data-device="phone"] .c-contributions td { font-size: 11px; }
+    #stage[data-device="phone"] .c-contributions td:last-child { max-width: 126px; white-space: normal; }
+
+    @media (max-width: 760px) {
+      .lab-bar { align-items: flex-start; flex-wrap: wrap; gap: 9px 14px; padding: 10px 12px; }
+      .lab-title { width: 100%; font-size: 16px; }
+      .lab-group { gap: 5px; }
+      .lab-label { display: none; }
+      .segmented button { height: 36px; padding: 0 11px; }
+      .workspace { padding: 18px 0 28px; }
+      .stage-scroll { padding-left: 10px; padding-right: 10px; }
+    }
+  </style>
+</head>
+<body>
+  <svg class="sr-only" aria-hidden="true" width="0" height="0">
+    <symbol id="i-overview" viewBox="0 0 24 24"><rect x="3" y="3" width="7" height="7" rx="2"/><rect x="14" y="3" width="7" height="7" rx="2"/><rect x="3" y="14" width="7" height="7" rx="2"/><rect x="14" y="14" width="7" height="7" rx="2"/></symbol>
+    <symbol id="i-note" viewBox="0 0 24 24"><path d="M6 3h9l3 3v15H6z"/><path d="M14 3v4h4M9 12h6M9 16h6"/></symbol>
+    <symbol id="i-chart" viewBox="0 0 24 24"><path d="M4 19V9M10 19V5M16 19v-7M22 19H2"/></symbol>
+    <symbol id="i-calendar" viewBox="0 0 24 24"><rect x="3" y="5" width="18" height="16" rx="3"/><path d="M8 3v4M16 3v4M3 10h18"/></symbol>
+    <symbol id="i-users" viewBox="0 0 24 24"><path d="M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2M9 11a4 4 0 1 0 0-8 4 4 0 0 0 0 8ZM22 21v-2a4 4 0 0 0-3-3.87M16 3.13a4 4 0 0 1 0 7.75"/></symbol>
+    <symbol id="i-bell" viewBox="0 0 24 24"><path d="M18 8a6 6 0 0 0-12 0c0 7-3 7-3 9h18c0-2-3-2-3-9M10 21h4"/></symbol>
+    <symbol id="i-left" viewBox="0 0 24 24"><path d="m15 18-6-6 6-6"/></symbol>
+    <symbol id="i-right" viewBox="0 0 24 24"><path d="m9 18 6-6-6-6"/></symbol>
+    <symbol id="i-down" viewBox="0 0 24 24"><path d="m6 9 6 6 6-6"/></symbol>
+    <symbol id="i-plus" viewBox="0 0 24 24"><path d="M12 5v14M5 12h14"/></symbol>
+    <symbol id="i-receipt" viewBox="0 0 24 24"><path d="M5 3v18l3-2 4 2 4-2 3 2V3l-3 2-4-2-4 2zM8 10h8M8 14h6"/></symbol>
+    <symbol id="i-upload" viewBox="0 0 24 24"><path d="M12 16V4M7 9l5-5 5 5M4 20h16"/></symbol>
+    <symbol id="i-wallet" viewBox="0 0 24 24"><path d="M4 5h15a2 2 0 0 1 2 2v12H4a2 2 0 0 1-2-2V7a2 2 0 0 1 2-2ZM16 11h5v4h-5a2 2 0 1 1 0-4Z"/></symbol>
+    <symbol id="i-home" viewBox="0 0 24 24"><path d="m3 11 9-8 9 8v10h-6v-6H9v6H3z"/></symbol>
+    <symbol id="i-wifi" viewBox="0 0 24 24"><path d="M5 12.5a10 10 0 0 1 14 0M2 9a15 15 0 0 1 20 0M8.5 16a5 5 0 0 1 7 0M12 20h.01"/></symbol>
+    <symbol id="i-school" viewBox="0 0 24 24"><path d="m3 10 9-5 9 5-9 5zM7 12.5V18c3 2 7 2 10 0v-5.5M21 10v7"/></symbol>
+    <symbol id="i-goal" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><circle cx="12" cy="12" r="5"/><path d="m12 12 7-7"/></symbol>
+    <symbol id="i-pill" viewBox="0 0 24 24"><path d="M8.5 19.5a5 5 0 0 1-7-7l7-7a5 5 0 1 1 7 7zM5 9l7 7"/></symbol>
+    <symbol id="i-shopping" viewBox="0 0 24 24"><path d="m6 8 1-4h10l1 4M4 8h16l-1 13H5zM9 12v1M15 12v1"/></symbol>
+    <symbol id="i-car" viewBox="0 0 24 24"><path d="m5 16-2-2 2-6h14l2 6-2 2M5 16v3M19 16v3M6 16h12M7 12h.01M17 12h.01"/></symbol>
+    <symbol id="i-check" viewBox="0 0 24 24"><path d="m5 12 4 4L19 6"/></symbol>
+    <symbol id="i-clock" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/></symbol>
+    <symbol id="i-card" viewBox="0 0 24 24"><rect x="2" y="5" width="20" height="14" rx="3"/><path d="M2 10h20"/></symbol>
+  </svg>
+
+  <header class="lab-bar">
+    <div class="lab-title">Обзор — варианты</div>
+    <div class="lab-group">
+      <span class="lab-label">Вариант</span>
+      <div class="segmented" role="group" aria-label="Вариант макета">
+        <button type="button" data-variant-button="a">A</button>
+        <button type="button" data-variant-button="b">B</button>
+        <button type="button" data-variant-button="c">C</button>
+      </div>
+    </div>
+    <div class="lab-group">
+      <span class="lab-label">Устройство</span>
+      <div class="segmented" role="group" aria-label="Размер устройства">
+        <button type="button" data-device-button="desktop">Десктоп</button>
+        <button type="button" data-device-button="phone">Телефон</button>
+      </div>
+    </div>
+  </header>
+
+  <div class="workspace">
+    <div class="stage-scroll" id="stage" data-variant="a" data-device="desktop">
+      <div class="device-frame">
+
+        <!-- Вариант A -->
+        <section class="variant variant-a app a-app" aria-label="Вариант A — Банковское приложение">
+          <header class="desktop-header">
+            <div class="product-mark"><span class="mark" aria-hidden="true"></span><span class="product-name">Общий план</span></div>
+            <nav class="main-nav" aria-label="Основная навигация">
+              <a class="nav-link active" href="#a-desktop">Обзор</a><a class="nav-link" href="#a-desktop">Записи</a><a class="nav-link" href="#a-desktop">Аналитика</a><a class="nav-link" href="#a-desktop">Календарь</a><a class="nav-link" href="#a-desktop">Семья</a>
+            </nav>
+            <div class="header-side"><span class="demo-badge">Демо</span><button class="icon-button" type="button" aria-label="Уведомления, 1 непрочитанное"><svg class="icon"><use href="#i-bell"/></svg><span class="notification-dot">1</span></button><div class="profile"><span class="avatar">П</span><span class="profile-name">Петя</span></div></div>
+          </header>
+          <header class="mobile-header">
+            <div class="mobile-top"><span class="mark"></span><div class="mobile-family"><div class="mobile-family-name">Семья Смирновых</div><div class="mobile-family-sub">Общий план · <span class="demo-badge">Демо</span></div></div><button class="icon-button" type="button" aria-label="Уведомления, 1 непрочитанное"><svg class="icon"><use href="#i-bell"/></svg><span class="notification-dot">1</span></button><span class="avatar mobile-profile">П</span></div>
+            <div class="mobile-month"><h1>Обзор</h1><div class="mobile-month-controls"><button class="icon-button" type="button" aria-label="Предыдущий месяц"><svg class="icon icon-sm"><use href="#i-left"/></svg></button><span class="month">Ноябрь 2026</span><button class="icon-button" type="button" aria-label="Следующий месяц"><svg class="icon icon-sm"><use href="#i-right"/></svg></button></div></div>
+          </header>
+          <div class="app-toolbar"><h1 class="page-title">Обзор</h1><div class="month-picker"><button class="icon-button" type="button" aria-label="Предыдущий месяц"><svg class="icon icon-sm"><use href="#i-left"/></svg></button><span class="month">Ноябрь 2026</span><button class="icon-button" type="button" aria-label="Следующий месяц"><svg class="icon icon-sm"><use href="#i-right"/></svg></button></div></div>
+          <div class="app-main">
+            <section class="a-hero">
+              <div class="eyebrow">Общий счёт</div><div class="hero-balance money">69&nbsp;679<span class="cents">,10&nbsp;₽</span></div>
+              <div class="a-metrics">
+                <div class="a-metric"><div class="metric-label">Можно потратить</div><div class="metric-value money">45&nbsp;689,10&nbsp;₽</div></div>
+                <div class="a-metric"><div class="metric-label">Запланировано</div><div class="metric-value money">23&nbsp;990&nbsp;₽</div></div>
+                <div class="a-metric"><div class="metric-label">Вам внести</div><div class="metric-value attention money">2&nbsp;000,14&nbsp;₽</div></div>
+              </div>
+            </section>
+            <div class="action-dock" aria-label="Быстрые действия">
+              <button class="circle-action" type="button"><span class="circle"><svg class="icon"><use href="#i-plus"/></svg></span><span class="circle-label">Добавить<br>покупку</span></button>
+              <button class="circle-action" type="button"><span class="circle"><svg class="icon"><use href="#i-receipt"/></svg></span><span class="circle-label">Добавить<br>платёжку</span></button>
+              <button class="circle-action" type="button"><span class="circle"><svg class="icon"><use href="#i-upload"/></svg></span><span class="circle-label">Из покупок<br>или выписки</span><span class="sr-only">Из покупок по карте ВТБ / CSV</span></button>
+              <button class="circle-action" type="button"><span class="circle"><svg class="icon"><use href="#i-wallet"/></svg></span><span class="circle-label">Пополнить<br>общий счёт</span></button>
+            </div>
+            <div class="a-grid">
+              <div class="stack">
+                <section class="card card-pad contributions-card">
+                  <div class="card-title-row"><h2>Взносы за ноябрь</h2><span class="tertiary" style="font-size:12px">внесено от доли</span></div>
+                  <div class="contribution"><div class="contribution-head"><span class="avatar">П</span><div class="person-copy"><div class="person-name">Петя <span class="muted">· Вы, Владелец</span></div><div class="person-share">Внёс 33% своей доли</div></div><div class="contribution-result danger money">Осталось 2&nbsp;000,14&nbsp;₽</div></div><div class="progress-track"><div class="progress-fill danger-fill" style="width:33%"></div></div></div>
+                  <div class="contribution"><div class="contribution-head"><span class="avatar masha">М</span><div class="person-copy"><div class="person-name">Маша</div><div class="person-share">Внесла 672% своей доли</div></div><div class="contribution-result success money">Переплатила 17&nbsp;149,86&nbsp;₽</div></div><div class="progress-track"><div class="progress-fill success-fill" style="width:100%"></div></div></div>
+                  <div class="contribution"><div class="contribution-head"><span class="avatar nina">Н</span><div class="person-copy"><div class="person-name">Нина</div><div class="person-share">Внесла 400% своей доли</div></div><div class="contribution-result success money">Переплатила 8&nbsp;999,88&nbsp;₽</div></div><div class="progress-track"><div class="progress-fill success-fill" style="width:100%"></div></div></div>
+                  <div class="collapsed-row"><svg class="icon icon-sm"><use href="#i-down"/></svg>Пополнения за месяц</div>
+                </section>
+                <section class="card card-pad operations-card">
+                  <div class="card-title-row"><h2>Последние операции</h2><a class="section-link" href="#a-desktop">Все записи</a></div>
+                  <div class="operations-list">
+                    <div class="list-row"><span class="row-icon"><svg class="icon"><use href="#i-pill"/></svg></span><div class="row-main"><div class="row-title">Аптека</div><div class="row-subtitle">Другое · 27 ноября</div></div><div class="row-amount money">−1&nbsp;270,50&nbsp;₽</div></div>
+                    <div class="list-row"><span class="row-icon"><svg class="icon"><use href="#i-shopping"/></svg></span><div class="row-main"><div class="row-title">Фрукты и сыр</div><div class="row-subtitle">Продукты · 25 ноября</div></div><div class="row-amount money">−2&nbsp;150&nbsp;₽</div></div>
+                    <div class="list-row"><span class="row-icon"><svg class="icon"><use href="#i-shopping"/></svg></span><div class="row-main"><div class="row-title">Продукты на неделю</div><div class="row-subtitle">Продукты · 22 ноября</div></div><div class="row-amount money">−6&nbsp;850,40&nbsp;₽</div></div>
+                    <div class="list-row"><span class="row-icon"><svg class="icon"><use href="#i-car"/></svg></span><div class="row-main"><div class="row-title">Заправка</div><div class="row-subtitle">Транспорт · 20 ноября</div></div><div class="row-amount money">−3&nbsp;400&nbsp;₽</div></div>
+                  </div>
+                </section>
+              </div>
+              <div class="stack">
+                <section class="card card-pad payments-card">
+                  <div class="card-title-row"><h2>Ближайшие платежи</h2><a class="section-link" href="#a-desktop">Все платежи</a></div>
+                  <div class="payments-list">
+                    <div class="list-row"><span class="row-icon"><svg class="icon"><use href="#i-home"/></svg></span><div class="row-main"><div class="row-title">ЖКУ</div><div class="row-subtitle">30 ноября · через 2 дня · поровну · автоплатёж по счёту</div></div><div class="row-amount money">6&nbsp;500&nbsp;₽</div></div>
+                    <div class="list-row"><span class="row-icon"><svg class="icon"><use href="#i-wifi"/></svg></span><div class="row-main"><div class="row-title">Интернет</div><div class="row-subtitle">30 ноября · через 2 дня · без деления · каждый месяц · автоплатёж по дате</div></div><div class="row-amount money">1&nbsp;800&nbsp;₽</div></div>
+                    <div class="list-row"><span class="row-icon"><svg class="icon"><use href="#i-school"/></svg></span><div class="row-main"><div class="row-title">Детский сад</div><div class="row-subtitle">30 ноября · через 2 дня · вручную, по УИН</div></div><div class="row-amount"><div class="money">7&nbsp;500&nbsp;₽</div><button class="pay-button" type="button">Оплатить</button></div></div>
+                  </div>
+                </section>
+                <section class="card card-pad categories-card"><div class="card-title-row"><h2>Расходы по категориям</h2><span class="muted" style="font-size:12px">Ноябрь</span></div><div class="category-bar" aria-label="Продукты 65,8%, Транспорт 24,9%, Другое 9,3%"><span></span><span></span><span></span></div><div class="category-legend"><div class="legend-row"><span class="legend-dot" style="background:var(--food)"></span><span>Продукты · 65,8%</span><span class="legend-value money">9&nbsp;000,40&nbsp;₽</span></div><div class="legend-row"><span class="legend-dot" style="background:var(--transport)"></span><span>Транспорт · 24,9%</span><span class="legend-value money">3&nbsp;400&nbsp;₽</span></div><div class="legend-row"><span class="legend-dot" style="background:var(--other)"></span><span>Другое · 9,3%</span><span class="legend-value money">1&nbsp;270,50&nbsp;₽</span></div></div></section>
+                <section class="card card-pad goal-card"><div class="goal-head"><div><div class="muted" style="font-size:12px;margin-bottom:4px">Цель</div><h2>Стиральная машина</h2></div><svg class="icon" style="color:var(--blue)"><use href="#i-goal"/></svg></div><div class="progress-track goal-progress"><div class="progress-fill" style="width:75%"></div></div><div class="goal-copy"><span class="money">45&nbsp;000 из 60&nbsp;000&nbsp;₽</span><span class="goal-value">75%</span></div></section>
+              </div>
+            </div>
+          </div>
+          <nav class="bottom-tabs" aria-label="Нижняя навигация"><a class="bottom-tab active" href="#a-phone"><svg class="icon"><use href="#i-overview"/></svg>Обзор</a><a class="bottom-tab" href="#a-phone"><svg class="icon"><use href="#i-note"/></svg>Записи</a><a class="bottom-tab" href="#a-phone"><svg class="icon"><use href="#i-chart"/></svg>Аналитика</a><a class="bottom-tab" href="#a-phone"><svg class="icon"><use href="#i-calendar"/></svg>Календарь</a><a class="bottom-tab" href="#a-phone"><svg class="icon"><use href="#i-users"/></svg>Семья</a></nav>
+        </section>
+
+        <!-- Вариант B -->
+        <section class="variant variant-b app b-app" aria-label="Вариант B — Семья в центре">
+          <header class="desktop-header">
+            <div class="product-mark"><span class="mark"></span><span class="product-name">Общий план</span></div><nav class="main-nav" aria-label="Основная навигация"><a class="nav-link active" href="#b-desktop">Обзор</a><a class="nav-link" href="#b-desktop">Записи</a><a class="nav-link" href="#b-desktop">Аналитика</a><a class="nav-link" href="#b-desktop">Календарь</a><a class="nav-link" href="#b-desktop">Семья</a></nav><div class="header-side"><span class="demo-badge">Демо</span><button class="icon-button" type="button" aria-label="Уведомления, 1 непрочитанное"><svg class="icon"><use href="#i-bell"/></svg><span class="notification-dot">1</span></button><div class="profile"><span class="avatar">П</span><span class="profile-name">Петя</span></div></div>
+          </header>
+          <header class="mobile-header"><div class="mobile-top"><span class="mark"></span><div class="mobile-family"><div class="mobile-family-name">Семья Смирновых</div><div class="mobile-family-sub">Общий план · <span class="demo-badge">Демо</span></div></div><button class="icon-button" type="button" aria-label="Уведомления, 1 непрочитанное"><svg class="icon"><use href="#i-bell"/></svg><span class="notification-dot">1</span></button><span class="avatar mobile-profile">П</span></div><div class="mobile-month"><h1>Обзор</h1><div class="mobile-month-controls"><button class="icon-button" type="button" aria-label="Предыдущий месяц"><svg class="icon icon-sm"><use href="#i-left"/></svg></button><span class="month">Ноябрь 2026</span><button class="icon-button" type="button" aria-label="Следующий месяц"><svg class="icon icon-sm"><use href="#i-right"/></svg></button></div></div></header>
+          <div class="app-toolbar"><h1 class="page-title">Обзор</h1><div class="month-picker"><button class="icon-button" type="button" aria-label="Предыдущий месяц"><svg class="icon icon-sm"><use href="#i-left"/></svg></button><span class="month">Ноябрь 2026</span><button class="icon-button" type="button" aria-label="Следующий месяц"><svg class="icon icon-sm"><use href="#i-right"/></svg></button></div></div>
+          <div class="app-main">
+            <section class="b-hero">
+              <div class="b-balance"><div class="label">На общем счёте</div><div class="amount money">69&nbsp;679,10&nbsp;₽</div><div class="balance-notes"><span>Можно потратить <strong class="money">45&nbsp;689,10&nbsp;₽</strong></span><span>Запланировано <strong class="money">23&nbsp;990&nbsp;₽</strong></span></div></div>
+              <div class="family-hero">
+                <article class="family-member"><div class="ring" style="--ring-color:var(--danger);--ring-value:33%"><span class="avatar">П</span></div><div class="family-name">Петя</div><div class="family-role">Вы, Владелец</div><div class="family-status danger">33% · осталось<br><span class="money">2&nbsp;000,14&nbsp;₽</span></div></article>
+                <article class="family-member"><div class="ring" style="--ring-color:var(--success);--ring-value:100%"><span class="avatar masha">М</span></div><div class="family-name">Маша</div><div class="family-role">672% доли</div><div class="family-status success">+17&nbsp;149,86&nbsp;₽</div></article>
+                <article class="family-member"><div class="ring" style="--ring-color:var(--success);--ring-value:100%"><span class="avatar nina">Н</span></div><div class="family-name">Нина</div><div class="family-role">400% доли</div><div class="family-status success">+8&nbsp;999,88&nbsp;₽</div></article>
+              </div>
+            </section>
+            <section class="b-callout"><span class="callout-icon"><svg class="icon"><use href="#i-wallet"/></svg></span><div class="callout-copy"><div class="callout-title">Петя, ваша доля за ноябрь — внести <span class="money">2&nbsp;000,14&nbsp;₽</span></div><div class="callout-sub">После взноса ваша доля общих расходов будет покрыта.</div></div><button class="primary-button" type="button">Внести 2&nbsp;000,14&nbsp;₽</button></section>
+            <div class="chip-actions" aria-label="Быстрые действия"><button class="action-chip" type="button"><svg class="icon icon-sm"><use href="#i-plus"/></svg>Добавить покупку</button><button class="action-chip" type="button"><svg class="icon icon-sm"><use href="#i-receipt"/></svg>Добавить платёжку</button><button class="action-chip" type="button"><svg class="icon icon-sm"><use href="#i-upload"/></svg>Из покупок или выписки <span class="sr-only">Из покупок по карте ВТБ / CSV</span></button><button class="action-chip" type="button"><svg class="icon icon-sm"><use href="#i-wallet"/></svg>Пополнить общий счёт</button></div>
+            <section class="card card-pad"><div class="card-title-row"><h2>Ближайшие платежи</h2><a class="section-link" href="#b-desktop">Все платежи</a></div><div class="payment-strip">
+              <article class="payment-tile"><div class="payment-tile-head"><span>30 ноября · через 2 дня</span><span class="date-chip">Авто</span></div><h3>ЖКУ</h3><div class="payment-amount money">6&nbsp;500&nbsp;₽</div><div class="payment-detail">Поровну · автоплатёж по счёту</div></article>
+              <article class="payment-tile"><div class="payment-tile-head"><span>30 ноября · через 2 дня</span><span class="date-chip">Авто</span></div><h3>Интернет</h3><div class="payment-amount money">1&nbsp;800&nbsp;₽</div><div class="payment-detail">Без деления · каждый месяц · автоплатёж по дате</div></article>
+              <article class="payment-tile"><div class="payment-tile-head"><span>30 ноября · через 2 дня</span><button class="pay-button" type="button">Оплатить</button></div><h3>Детский сад</h3><div class="payment-amount money">7&nbsp;500&nbsp;₽</div><div class="payment-detail">Вручную · по УИН</div></article>
+            </div></section>
+            <div class="b-content-grid">
+              <div class="b-side">
+                <section class="card card-pad b-categories"><div class="card-title-row"><h2>Расходы по категориям</h2><span class="muted" style="font-size:12px">Ноябрь</span></div><div class="category-bar"><span></span><span></span><span></span></div><div class="category-legend"><div class="legend-row"><span class="legend-dot" style="background:var(--food)"></span><span>Продукты · 65,8%</span><span class="legend-value money">9&nbsp;000,40&nbsp;₽</span></div><div class="legend-row"><span class="legend-dot" style="background:var(--transport)"></span><span>Транспорт · 24,9%</span><span class="legend-value money">3&nbsp;400&nbsp;₽</span></div><div class="legend-row"><span class="legend-dot" style="background:var(--other)"></span><span>Другое · 9,3%</span><span class="legend-value money">1&nbsp;270,50&nbsp;₽</span></div></div></section>
+                <section class="card card-pad b-goal"><div class="goal-head"><div><div class="muted" style="font-size:12px;margin-bottom:4px">Общая цель</div><h2>Стиральная машина</h2></div><svg class="icon" style="color:var(--blue)"><use href="#i-goal"/></svg></div><div class="progress-track goal-progress"><div class="progress-fill" style="width:75%"></div></div><div class="goal-copy"><span class="money">45&nbsp;000 из 60&nbsp;000&nbsp;₽</span><span class="goal-value">75%</span></div></section>
+                <section class="card card-pad"><div class="collapsed-row" style="padding-top:0"><svg class="icon icon-sm"><use href="#i-down"/></svg>Пополнения за месяц</div></section>
+              </div>
+              <section class="card card-pad b-operations"><div class="card-title-row"><h2>Последние операции</h2><a class="section-link" href="#b-desktop">Все записи</a></div><div class="operations-list">
+                <div class="list-row"><span class="row-icon"><svg class="icon"><use href="#i-pill"/></svg></span><div class="row-main"><div class="row-title">Аптека</div><div class="row-subtitle">Другое · 27 ноября</div></div><div class="row-amount money">−1&nbsp;270,50&nbsp;₽</div></div>
+                <div class="list-row"><span class="row-icon"><svg class="icon"><use href="#i-shopping"/></svg></span><div class="row-main"><div class="row-title">Фрукты и сыр</div><div class="row-subtitle">Продукты · 25 ноября</div></div><div class="row-amount money">−2&nbsp;150&nbsp;₽</div></div>
+                <div class="list-row"><span class="row-icon"><svg class="icon"><use href="#i-shopping"/></svg></span><div class="row-main"><div class="row-title">Продукты на неделю</div><div class="row-subtitle">Продукты · 22 ноября</div></div><div class="row-amount money">−6&nbsp;850,40&nbsp;₽</div></div>
+                <div class="list-row"><span class="row-icon"><svg class="icon"><use href="#i-car"/></svg></span><div class="row-main"><div class="row-title">Заправка</div><div class="row-subtitle">Транспорт · 20 ноября</div></div><div class="row-amount money">−3&nbsp;400&nbsp;₽</div></div>
+              </div></section>
+            </div>
+          </div>
+          <nav class="bottom-tabs" aria-label="Нижняя навигация"><a class="bottom-tab active" href="#b-phone"><svg class="icon"><use href="#i-overview"/></svg>Обзор</a><a class="bottom-tab" href="#b-phone"><svg class="icon"><use href="#i-note"/></svg>Записи</a><a class="bottom-tab" href="#b-phone"><svg class="icon"><use href="#i-chart"/></svg>Аналитика</a><a class="bottom-tab" href="#b-phone"><svg class="icon"><use href="#i-calendar"/></svg>Календарь</a><a class="bottom-tab" href="#b-phone"><svg class="icon"><use href="#i-users"/></svg>Семья</a></nav>
+        </section>
+
+        <!-- Вариант C -->
+        <section class="variant variant-c app c-app" aria-label="Вариант C — План месяца">
+          <header class="desktop-header"><div class="product-mark"><span class="mark"></span><span class="product-name">Общий план</span></div><nav class="main-nav" aria-label="Основная навигация"><a class="nav-link active" href="#c-desktop">Обзор</a><a class="nav-link" href="#c-desktop">Записи</a><a class="nav-link" href="#c-desktop">Аналитика</a><a class="nav-link" href="#c-desktop">Календарь</a><a class="nav-link" href="#c-desktop">Семья</a></nav><div class="header-side"><span class="demo-badge">Демо</span><button class="icon-button" type="button" aria-label="Уведомления, 1 непрочитанное"><svg class="icon"><use href="#i-bell"/></svg><span class="notification-dot">1</span></button><div class="profile"><span class="avatar">П</span><span class="profile-name">Петя</span></div></div></header>
+          <header class="mobile-header"><div class="mobile-top"><span class="mark"></span><div class="mobile-family"><div class="mobile-family-name">Семья Смирновых</div><div class="mobile-family-sub">Общий план · <span class="demo-badge">Демо</span></div></div><button class="icon-button" type="button" aria-label="Уведомления, 1 непрочитанное"><svg class="icon"><use href="#i-bell"/></svg><span class="notification-dot">1</span></button><span class="avatar mobile-profile">П</span></div><div class="mobile-month"><h1>Обзор</h1><div class="mobile-month-controls"><button class="icon-button" type="button" aria-label="Предыдущий месяц"><svg class="icon icon-sm"><use href="#i-left"/></svg></button><span class="month">Ноябрь 2026</span><button class="icon-button" type="button" aria-label="Следующий месяц"><svg class="icon icon-sm"><use href="#i-right"/></svg></button></div></div></header>
+          <div class="app-toolbar"><h1 class="page-title">План ноября</h1><div class="month-picker"><button class="icon-button" type="button" aria-label="Предыдущий месяц"><svg class="icon icon-sm"><use href="#i-left"/></svg></button><span class="month">Ноябрь 2026</span><button class="icon-button" type="button" aria-label="Следующий месяц"><svg class="icon icon-sm"><use href="#i-right"/></svg></button></div></div>
+          <div class="app-main">
+            <section class="c-timeline-card"><div class="timeline-head"><div class="timeline-title">Ноябрь · движение денег</div><div class="today-label">Сегодня, 28 ноября 2026</div></div><div class="timeline-scroll"><div class="timeline" aria-label="Таймлайн ноября с 1 по 30 число">
+              <span class="day">1</span><span class="day">2</span><span class="day spend">3</span><span class="day">4</span><span class="day">5</span><span class="day spend">6</span><span class="day">7</span><span class="day">8</span><span class="day spend">9</span><span class="day">10</span><span class="day">11</span><span class="day spend">12</span><span class="day">13</span><span class="day">14</span><span class="day spend">15</span><span class="day">16</span><span class="day spend">17</span><span class="day">18</span><span class="day">19</span><span class="day spend">20</span><span class="day">21</span><span class="day spend">22</span><span class="day">23</span><span class="day">24</span><span class="day spend">25</span><span class="day">26</span><span class="day spend">27</span><span class="day today">28</span><span class="day">29</span><span class="day payment">30</span><span class="timeline-event">Платежи 30-го</span>
+            </div></div></section>
+            <div class="c-hero-grid">
+              <section class="forecast-card"><div class="forecast-summary"><div><div class="forecast-label">Сейчас на счёте</div><div class="forecast-amount money">69&nbsp;679,10&nbsp;₽</div></div><div><div class="forecast-label">Останется к 30 ноября</div><div class="forecast-amount future money">45&nbsp;689,10&nbsp;₽</div></div></div><div class="split-bar" role="img" aria-label="Из 69 679,10 рублей на платежи до конца месяца уйдёт 23 990 рублей, останется 45 689,10 рублей"><span class="split-keep" style="width:65.6%"></span><span class="split-plan" style="width:34.4%"></span></div><div class="split-legend"><div><span class="dot keep"></span>Останется <strong class="money">45&nbsp;689,10&nbsp;₽</strong></div><div><span class="dot plan"></span>Платежи до 30 ноября <strong class="money">23&nbsp;990&nbsp;₽</strong></div></div></section>
+              <section class="checklist-card"><h2>Что сделать до конца месяца</h2><div class="check-item"><span class="check-bullet"><svg class="icon icon-sm"><use href="#i-wallet"/></svg></span><div><div class="check-title">Внести свою долю <span class="money">2&nbsp;000,14&nbsp;₽</span></div><div class="check-note">Вам осталось внести за ноябрь</div></div><button class="check-action" type="button">Внести</button></div><div class="check-item"><span class="check-bullet"><svg class="icon icon-sm"><use href="#i-school"/></svg></span><div><div class="check-title">Оплатить детский сад <span class="money">7&nbsp;500&nbsp;₽</span></div><div class="check-note">Вручную, по УИН</div></div><button class="check-action" type="button">Оплатить</button></div><div class="check-item"><span class="check-bullet done"><svg class="icon icon-sm"><use href="#i-check"/></svg></span><div><div class="check-title">ЖКУ и Интернет</div><div class="check-note">Спишутся автоматически 30 ноября</div></div></div></section>
+            </div>
+            <div class="chip-actions c-quick" aria-label="Быстрые действия"><button class="action-chip" type="button"><svg class="icon icon-sm"><use href="#i-plus"/></svg>Добавить покупку</button><button class="action-chip" type="button"><svg class="icon icon-sm"><use href="#i-receipt"/></svg>Добавить платёжку</button><button class="action-chip" type="button"><svg class="icon icon-sm"><use href="#i-upload"/></svg>Из покупок или выписки <span class="sr-only">Из покупок по карте ВТБ / CSV</span></button><button class="action-chip" type="button"><svg class="icon icon-sm"><use href="#i-wallet"/></svg>Пополнить общий счёт</button></div>
+            <div class="c-content-grid">
+              <div>
+                <section class="card card-pad c-contributions"><div class="card-title-row"><h2>Взносы за ноябрь</h2><span class="muted" style="font-size:12px">доля семьи</span></div><table><thead><tr><th>Участник</th><th>Внёс от доли</th><th>Результат</th></tr></thead><tbody><tr><td><div class="table-person"><span class="avatar">П</span><span>Петя<br><small class="muted">Вы, Владелец</small></span></div></td><td>33%</td><td class="danger money">Осталось 2&nbsp;000,14&nbsp;₽</td></tr><tr><td><div class="table-person"><span class="avatar masha">М</span><span>Маша</span></div></td><td>672%</td><td class="success money">Переплатила 17&nbsp;149,86&nbsp;₽</td></tr><tr><td><div class="table-person"><span class="avatar nina">Н</span><span>Нина</span></div></td><td>400%</td><td class="success money">Переплатила 8&nbsp;999,88&nbsp;₽</td></tr></tbody></table><div class="collapsed-row"><svg class="icon icon-sm"><use href="#i-down"/></svg>Пополнения за месяц</div></section>
+                <section class="card card-pad c-payments"><div class="card-title-row"><h2>Платежи 30 ноября <span class="muted">· через 2 дня</span></h2><a class="section-link" href="#c-desktop">Все платежи</a></div><div class="payments-list"><div class="list-row"><span class="row-icon"><svg class="icon"><use href="#i-home"/></svg></span><div class="row-main"><div class="row-title">ЖКУ</div><div class="row-subtitle">Поровну · автоплатёж по счёту</div></div><div class="row-amount money">6&nbsp;500&nbsp;₽</div></div><div class="list-row"><span class="row-icon"><svg class="icon"><use href="#i-wifi"/></svg></span><div class="row-main"><div class="row-title">Интернет</div><div class="row-subtitle">Без деления · каждый месяц · автоплатёж по дате</div></div><div class="row-amount money">1&nbsp;800&nbsp;₽</div></div><div class="list-row"><span class="row-icon"><svg class="icon"><use href="#i-school"/></svg></span><div class="row-main"><div class="row-title">Детский сад</div><div class="row-subtitle">Вручную · по УИН</div></div><div class="row-amount"><div class="money">7&nbsp;500&nbsp;₽</div><button class="pay-button" type="button">Оплатить</button></div></div></div></section>
+              </div>
+              <div class="c-right-stack">
+                <section class="card card-pad c-categories"><div class="card-title-row"><h2>Расходы по категориям</h2><span class="muted" style="font-size:12px">Ноябрь</span></div><div class="category-bar"><span></span><span></span><span></span></div><div class="category-legend"><div class="legend-row"><span class="legend-dot" style="background:var(--food)"></span><span>Продукты · 65,8%</span><span class="legend-value money">9&nbsp;000,40&nbsp;₽</span></div><div class="legend-row"><span class="legend-dot" style="background:var(--transport)"></span><span>Транспорт · 24,9%</span><span class="legend-value money">3&nbsp;400&nbsp;₽</span></div><div class="legend-row"><span class="legend-dot" style="background:var(--other)"></span><span>Другое · 9,3%</span><span class="legend-value money">1&nbsp;270,50&nbsp;₽</span></div></div></section>
+                <section class="card card-pad c-operations"><div class="card-title-row"><h2>Последние операции</h2><a class="section-link" href="#c-desktop">Все записи</a></div><div class="operations-list"><div class="list-row"><span class="row-icon"><svg class="icon"><use href="#i-pill"/></svg></span><div class="row-main"><div class="row-title">Аптека</div><div class="row-subtitle">Другое · 27 ноября</div></div><div class="row-amount money">−1&nbsp;270,50&nbsp;₽</div></div><div class="list-row"><span class="row-icon"><svg class="icon"><use href="#i-shopping"/></svg></span><div class="row-main"><div class="row-title">Фрукты и сыр</div><div class="row-subtitle">Продукты · 25 ноября</div></div><div class="row-amount money">−2&nbsp;150&nbsp;₽</div></div><div class="list-row"><span class="row-icon"><svg class="icon"><use href="#i-shopping"/></svg></span><div class="row-main"><div class="row-title">Продукты на неделю</div><div class="row-subtitle">Продукты · 22 ноября</div></div><div class="row-amount money">−6&nbsp;850,40&nbsp;₽</div></div><div class="list-row"><span class="row-icon"><svg class="icon"><use href="#i-car"/></svg></span><div class="row-main"><div class="row-title">Заправка</div><div class="row-subtitle">Транспорт · 20 ноября</div></div><div class="row-amount money">−3&nbsp;400&nbsp;₽</div></div></div></section>
+                <section class="card card-pad c-goal"><div class="goal-head"><div><div class="muted" style="font-size:12px;margin-bottom:4px">Цель</div><h2>Стиральная машина</h2></div><svg class="icon" style="color:var(--blue)"><use href="#i-goal"/></svg></div><div class="progress-track goal-progress"><div class="progress-fill" style="width:75%"></div></div><div class="goal-copy"><span class="money">45&nbsp;000 из 60&nbsp;000&nbsp;₽</span><span class="goal-value">75%</span></div></section>
+              </div>
+            </div>
+          </div>
+          <nav class="bottom-tabs" aria-label="Нижняя навигация"><a class="bottom-tab active" href="#c-phone"><svg class="icon"><use href="#i-overview"/></svg>Обзор</a><a class="bottom-tab" href="#c-phone"><svg class="icon"><use href="#i-note"/></svg>Записи</a><a class="bottom-tab" href="#c-phone"><svg class="icon"><use href="#i-chart"/></svg>Аналитика</a><a class="bottom-tab" href="#c-phone"><svg class="icon"><use href="#i-calendar"/></svg>Календарь</a><a class="bottom-tab" href="#c-phone"><svg class="icon"><use href="#i-users"/></svg>Семья</a></nav>
+        </section>
+      </div>
+    </div>
+
+    <section class="idea" aria-live="polite">
+      <span class="idea-title">Идея варианта</span>
+      <div class="idea-copy idea-a">«Банковское приложение» ставит в центр общий баланс и доступные деньги.<br>Круглые действия знакомы по мобильному банку, а плотные карточки дают быстрый контроль платежей.<br>Лучше всего подходит для ежедневного просмотра счёта и быстрых операций.</div>
+      <div class="idea-copy idea-b">«Семья в центре» сразу показывает вклад каждого и состояние общей доли.<br>Персональный призыв Пети отделён от общего баланса, платежи собраны в наглядную ленту.<br>Вариант делает прозрачность и равноправие участников главным образом продукта.</div>
+      <div class="idea-copy idea-c">«План месяца» отвечает на вопрос, что произойдёт с деньгами дальше.<br>Таймлайн и прогноз остатка связывают текущий баланс с платежами 30 ноября.<br>Чек-лист превращает обзор в короткий план действий до конца месяца.</div>
+    </section>
+  </div>
+
+  <script>
+    (function () {
+      var stage = document.getElementById('stage');
+      var variantButtons = Array.from(document.querySelectorAll('[data-variant-button]'));
+      var deviceButtons = Array.from(document.querySelectorAll('[data-device-button]'));
+      var validVariants = ['a', 'b', 'c'];
+      var validDevices = ['desktop', 'phone'];
+
+      function readHash() {
+        var parts = location.hash.replace('#', '').toLowerCase().split('-');
+        return {
+          variant: validVariants.indexOf(parts[0]) >= 0 ? parts[0] : 'a',
+          device: validDevices.indexOf(parts[1]) >= 0 ? parts[1] : 'desktop'
+        };
+      }
+
+      function render() {
+        var state = readHash();
+        stage.dataset.variant = state.variant;
+        stage.dataset.device = state.device;
+        variantButtons.forEach(function (button) {
+          var active = button.dataset.variantButton === state.variant;
+          button.classList.toggle('active', active);
+          button.setAttribute('aria-pressed', String(active));
+        });
+        deviceButtons.forEach(function (button) {
+          var active = button.dataset.deviceButton === state.device;
+          button.classList.toggle('active', active);
+          button.setAttribute('aria-pressed', String(active));
+        });
+        // Лента дней на узком экране сразу показывает сегодняшний день, а не начало месяца
+        requestAnimationFrame(function () {
+          document.querySelectorAll('.timeline-scroll').forEach(function (el) { el.scrollLeft = el.scrollWidth; });
+        });
+      }
+
+      function setHash(variant, device) {
+        var next = '#' + variant + '-' + device;
+        if (location.hash === next) render();
+        else location.hash = next;
+      }
+
+      variantButtons.forEach(function (button) {
+        button.addEventListener('click', function () { setHash(button.dataset.variantButton, readHash().device); });
+      });
+      deviceButtons.forEach(function (button) {
+        button.addEventListener('click', function () { setHash(readHash().variant, button.dataset.deviceButton); });
+      });
+      window.addEventListener('hashchange', render);
+      if (!location.hash) history.replaceState(null, '', '#a-desktop');
+      render();
+    }());
+  </script>
+</body>
+</html>

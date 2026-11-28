@@ -93,7 +93,7 @@ export function ProfileDropdown({ user, mobile }: { user: User; mobile: boolean 
         if (menuOpen && !event.currentTarget.contains(event.relatedTarget)) setMenuOpen(false);
       }}>
       <Button variant="ghost" size="lg" data-profile-trigger
-        className="min-w-0 max-w-full !px-1 sm:!px-2 lg:!px-3"
+        className="profile-trigger min-w-0 max-w-full !px-1 sm:!px-2 lg:!px-3"
         onClick={() => {
           if (settingsOpen) {
             setSettingsOpen(false);

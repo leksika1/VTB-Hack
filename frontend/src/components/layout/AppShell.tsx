@@ -1,6 +1,5 @@
-import { useEffect, type ReactNode } from 'react';
-import { HorizontalTab, HorizontalTabs, T } from '@admiral-ds/react-ui';
-import styled from 'styled-components';
+import { useEffect, type KeyboardEvent, type ReactNode } from 'react';
+import { T } from '@admiral-ds/react-ui';
 import { Dashboard, Receipt, BarChart, Users, Calendar, ArrowLeft, Bell } from '../ui/icons';
 import { ProfileDropdown } from './ProfileDropdown';
 import type { Tab } from '../../types';
@@ -23,11 +22,14 @@ const NAV: { tab: Tab; label: string; icon: typeof Users }[] = [
 export function BrandMark({ size = 36 }: { size?: number }) {
   return (
     <span
-      className="inline-flex items-center justify-center rounded-[14px] bg-brand shrink-0"
+      className="product-mark inline-flex items-center justify-center shrink-0"
       style={{ width: size, height: size }}
       aria-hidden
     >
-      <Users size={size * 0.65} className="text-white" />
+      <svg viewBox="0 0 32 32" className="size-full" aria-hidden>
+        <circle cx="12" cy="16" r="7" />
+        <circle cx="20" cy="16" r="7" />
+      </svg>
     </span>
   );
 }
@@ -54,29 +56,35 @@ export function AppShell({ children }: { children: ReactNode }) {
   return (
     <div className="min-h-dvh">
       <header className="sticky top-0 z-30 app-header">
-        <div className="mx-auto max-w-7xl px-4 sm:px-6 h-16 lg:h-20 flex items-center gap-3 lg:grid lg:grid-cols-[minmax(0,1fr)_auto_minmax(0,1fr)]">
+        <div className="app-header-inner mx-auto max-w-7xl flex items-center gap-3">
           <button type="button" onClick={() => setTab('family')} aria-label="Открыть раздел «Семья»"
-            className="flex min-w-0 flex-1 items-center gap-3 rounded-control text-left">
-            <BrandMark />
-            <span className="min-w-0 leading-tight">
-              <T as="span" font="Caption/Caption 1" color="Neutral/Neutral 70" className="block">Общий план</T>
-              <T as="span" font="Subtitle/Subtitle 2" className="block truncate" title={family?.name}>
+            className="product-lockup flex min-w-0 items-center gap-3 rounded-xl text-left">
+            <BrandMark size={32} />
+            <span className="desktop-product-copy min-w-0 leading-tight">
+              <T as="span" font="Subtitle/Subtitle 2" className="block whitespace-nowrap">Общий план</T>
+              <T as="span" font="Caption/Caption 1" color="Neutral/Neutral 70" className="block max-w-36 truncate" title={family?.name}>
                 {family?.name}
+              </T>
+            </span>
+            <span className="mobile-product-copy min-w-0 leading-tight">
+              <T as="span" font="Subtitle/Subtitle 2" className="block truncate" title={family?.name}>{family?.name}</T>
+              <T as="span" font="Caption/Caption 1" color="Neutral/Neutral 70" className="block truncate">
+                Общий план{family?.isDemo && ' · Демо'}
               </T>
             </span>
           </button>
 
           <SectionNavigation nav={NAV} tab={tab} profilePage={profilePage} onSelect={setTab} />
-          <div className="flex min-w-0 items-center justify-end gap-2">
+          <div className="header-actions flex min-w-0 items-center justify-end gap-2">
             {/* Demo data looks real, so the mark stays on every screen size */}
-            {family?.isDemo && <span className="shrink-0"><Badge tone="warning">Демо</Badge></span>}
+            {family?.isDemo && <span className="desktop-demo-badge shrink-0"><Badge tone="warning">Демо</Badge></span>}
 
             {user && (
               <span className="relative shrink-0">
                 <IconButton label={unreadNotifications > 0
                   ? `Уведомления: ${unreadNotifications} непрочитанных`
                   : 'Уведомления'}
-                  className="!size-10 !rounded-full"
+                  className="notification-button !size-11 !rounded-xl"
                   onClick={() => openModal({ type: 'notifications' })}>
                   <Bell size={20} />
                 </IconButton>
@@ -93,7 +101,7 @@ export function AppShell({ children }: { children: ReactNode }) {
         </div>
       </header>
 
-      <main className="mx-auto max-w-7xl px-4 sm:px-6 pt-5 sm:pt-8 pb-[calc(6.5rem+env(safe-area-inset-bottom))] lg:pb-12">
+      <main className="app-main mx-auto max-w-7xl pb-[calc(6.5rem+env(safe-area-inset-bottom))] lg:pb-12">
         <div id="section-content" role="tabpanel" aria-labelledby={`section-${tab}`} hidden={profilePage}>{children}</div>
         {profilePage && (
           <div className="animate-tab-in">
@@ -109,46 +117,6 @@ export function AppShell({ children }: { children: ReactNode }) {
   );
 }
 
-const SectionTab = styled(HorizontalTab)`
-  && {
-    min-width: 0;
-    height: 44px;
-    padding-inline: 12px;
-    border-radius: var(--radius-control);
-    color: var(--nav-ink);
-    transition: background-color 180ms ease, color 180ms ease;
-  }
-
-  &&:hover {
-    background: var(--nav-hover);
-    color: var(--nav-active-ink);
-  }
-
-  &&[aria-selected='true'] {
-    background: var(--nav-active);
-    color: var(--nav-active-ink);
-  }
-
-  &&:focus-visible {
-    outline: 2px solid var(--focus);
-    outline-offset: -2px;
-  }
-
-  @media (min-width: 1024px) {
-    && {
-      flex: 0 0 auto;
-      width: auto;
-    }
-  }
-
-  @media (max-width: 1023px) {
-    && {
-      height: 52px;
-      padding-inline: 2px;
-    }
-  }
-`;
-
 interface SectionNavigationProps {
   nav: typeof NAV;
   tab: Tab;
@@ -157,34 +125,42 @@ interface SectionNavigationProps {
 }
 
 function SectionNavigation({ nav, tab, profilePage, onSelect }: SectionNavigationProps) {
+  const onTabKeyDown = (event: KeyboardEvent<HTMLButtonElement>, index: number) => {
+    const nextIndex = event.key === 'Home'
+      ? 0
+      : event.key === 'End'
+        ? nav.length - 1
+        : event.key === 'ArrowRight'
+          ? (index + 1) % nav.length
+          : event.key === 'ArrowLeft'
+            ? (index - 1 + nav.length) % nav.length
+            : null;
+    if (nextIndex === null) return;
+    event.preventDefault();
+    const next = nav[nextIndex];
+    onSelect(next.tab);
+    document.getElementById(`section-${next.tab}`)?.focus();
+  };
+
   return (
     <nav aria-label="Разделы" className="section-navigation">
-      <HorizontalTabs
-        className="section-tabs mx-auto max-w-lg gap-1 lg:max-w-none"
-        role="tablist"
-        aria-label="Разделы приложения"
-        dimension="m"
-        selectedTabId={tab}
-        tabsId={nav.map((item) => item.tab)}
-        tabIsDisabled={() => false}
-        onSelectTab={(id) => onSelect(id as Tab)}
-        renderTab={(id, selected, chooseTab) => {
-          const item = nav.find((entry) => entry.tab === id);
-          if (!item) return null;
+      <div className="section-tabs" role="tablist" aria-label="Разделы приложения">
+        {nav.map((item, index) => {
           const Icon = item.icon;
-          const active = selected && !profilePage;
+          const active = item.tab === tab && !profilePage;
           return (
-            <SectionTab key={id} id={`section-${id}`} tabId={id} dimension="m" adaptive="fill"
-              selected={active} onSelectTab={chooseTab} aria-selected={active}
-              aria-controls="section-content" aria-label={item.label}>
-              <span className="flex items-center gap-2 max-lg:flex-col max-lg:gap-0.5 max-lg:text-[10px]">
+            <button key={item.tab} id={`section-${item.tab}`} type="button" role="tab"
+              className="section-tab" aria-selected={active} aria-controls="section-content"
+              tabIndex={item.tab === tab ? 0 : -1}
+              onClick={() => onSelect(item.tab)} onKeyDown={(event) => onTabKeyDown(event, index)}>
+              <span className="section-tab-content">
                 <Icon size={20} aria-hidden />
-                {item.label}
+                <span>{item.label}</span>
               </span>
-            </SectionTab>
+            </button>
           );
-        }}
-      />
+        })}
+      </div>
     </nav>
   );
 }

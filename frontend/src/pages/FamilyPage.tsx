@@ -27,9 +27,9 @@ export function FamilyPage() {
 
       <div className="grid gap-5 lg:grid-cols-2 items-start">
         <div className="space-y-5 min-w-0">
-          <Card tone="brand" className="p-5 sm:p-6">
+          <Card tone="brand" className="family-hero p-5 sm:p-6">
             <div className="flex items-center gap-4 mb-5">
-              <span className="w-12 h-12 rounded-full bg-accent-soft text-accent-ink flex items-center justify-center shrink-0" aria-hidden>
+              <span className="family-hero-icon flex h-12 w-12 shrink-0 items-center justify-center rounded-[12px]" aria-hidden>
                 <Users size={22} />
               </span>
               <div className="min-w-0">

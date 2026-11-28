@@ -20,7 +20,7 @@ export function InvitePanel() {
   const rememberInviteLink = useUIStore((s) => s.rememberInviteLink);
   const create = useAsyncAction(createInviteLink);
   const role = 'member' as const;
-  const [copied, setCopied] = useState(false);
+  const [copied, setCopied] = useState<'link' | 'code' | null>(null);
   if (!family) return null;
   if (family.isDemo) {
     return (
@@ -41,12 +41,12 @@ export function InvitePanel() {
     rememberInviteLink(family.id, role, { url: buildInviteUrl(res.value.code), expiresAt: res.value.expiresAt });
   };
 
-  const copy = async (url: string) => {
+  const copy = async (value: string, kind: 'link' | 'code') => {
     try {
-      await navigator.clipboard.writeText(url);
-      setCopied(true);
-      addToast('Ссылка-приглашение скопирована');
-      setTimeout(() => setCopied(false), 2000);
+      await navigator.clipboard.writeText(value);
+      setCopied(kind);
+      addToast(kind === 'link' ? 'Ссылка-приглашение скопирована' : 'Код семьи скопирован');
+      setTimeout(() => setCopied(null), 2000);
     } catch {
       addToast('Не удалось скопировать. Выделите ссылку и скопируйте вручную.', 'error');
     }
@@ -64,10 +64,11 @@ export function InvitePanel() {
     <div>
       {link ? (
         <>
-          <div className="mt-3 rounded-xl bg-surface-muted px-3.5 py-3 text-sm text-ink-2 break-all select-all">{link.url}</div>
+          <div className="invite-value mt-3 break-all select-all">{link.url}</div>
           <div className="flex flex-wrap items-center gap-2.5 mt-3">
-            <Button icon={copied ? <Check size={16} /> : <Copy size={16} />} onClick={() => copy(link.url)}>
-              {copied ? 'Скопировано' : 'Скопировать ссылку'}
+            <Button icon={copied === 'link' ? <Check size={16} /> : <Copy size={16} />}
+              onClick={() => copy(link.url, 'link')}>
+              {copied === 'link' ? 'Скопировано' : 'Скопировать ссылку'}
             </Button>
             {typeof navigator.share === 'function' && (
               <Button variant="secondary" icon={<Share size={16} />} onClick={() => share(link.url)}>
@@ -93,11 +94,18 @@ export function InvitePanel() {
       {create.error && <FormError>{create.error}</FormError>}
 
       {code && (
-        <p className="text-sm text-ink-3 mt-4 pt-4 border-t border-line">
-          Код семьи:{' '}
-          <span className="font-mono font-semibold text-ink tracking-wider">{code}</span>
-          <span className="block text-[13px] mt-0.5">Вошедший по коду увидит данные семьи после вашего подтверждения.</span>
-        </p>
+        <div className="mt-4 border-t border-line pt-4">
+          <p className="text-sm font-medium text-ink-2">Код семьи</p>
+          <div className="mt-2 flex flex-wrap items-center gap-2.5">
+            <code className="invite-code select-all">{code}</code>
+            <Button size="sm" variant="secondary"
+              icon={copied === 'code' ? <Check size={16} /> : <Copy size={16} />}
+              onClick={() => copy(code, 'code')}>
+              {copied === 'code' ? 'Скопировано' : 'Скопировать'}
+            </Button>
+          </div>
+          <p className="mt-2 text-[13px] text-ink-3">Вошедший по коду увидит данные семьи после вашего подтверждения.</p>
+        </div>
       )}
     </div>
   );

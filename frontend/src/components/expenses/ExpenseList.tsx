@@ -9,7 +9,11 @@ import { useUIStore } from '../../store/uiStore';
 import { CategoryIcon } from '../ui/Misc';
 
 /** Compact operation row; details and actions open on tap */
-export function ExpenseRow({ expense, showDate }: { expense: Expense; showDate?: boolean }) {
+export function ExpenseRow({ expense, showDate, overview = false }: {
+  expense: Expense;
+  showDate?: boolean;
+  overview?: boolean;
+}) {
   const openModal = useUIStore((s) => s.openModal);
   const cfg = CATEGORIES[expense.category];
 
@@ -20,34 +24,38 @@ export function ExpenseRow({ expense, showDate }: { expense: Expense; showDate?:
         font="Body/Body 1 Short"
         type="button"
         onClick={() => openModal({ type: 'expenseDetails', expenseId: expense.id })}
-        className="w-[calc(100%+1rem)] flex items-center gap-3 py-3 px-2 -mx-2 rounded-xl text-left hover:bg-surface-muted transition-colors"
+        className={`expense-row w-[calc(100%+1rem)] flex items-center gap-3 py-3 px-2 -mx-2 rounded-xl text-left hover:bg-surface-muted transition-colors ${overview ? 'expense-row-overview' : ''}`}
       >
-        <CategoryIcon category={expense.category} />
+        <CategoryIcon category={expense.category} shape="square" />
         <span className="flex-1 min-w-0">
           <span className="block font-medium text-ink truncate" title={expense.title}>
             {expense.title}
           </span>
           <span className="block truncate text-sm text-ink-2">
             {cfg.label}
-            {showDate && `, ${formatDateShort(expense.date)}`}
+            {showDate && `${overview ? ' · ' : ', '}${formatDateShort(expense.date)}`}
           </span>
         </span>
         <span className="inline-flex shrink-0 items-center gap-1.5 font-semibold text-ink tabular whitespace-nowrap">
           {expense.paymentId && <Calendar size={14} className="text-ink-3" aria-label="Обязательный платёж" />}
           −{formatCurrency(expense.amount)}
         </span>
-        <ChevronRight size={18} className="text-ink-3 shrink-0 hidden sm:block" aria-hidden />
+        {!overview && <ChevronRight size={18} className="text-ink-3 shrink-0 hidden sm:block" aria-hidden />}
       </T>
     </li>
   );
 }
 
 /** Flat list (for short «последние операции») */
-export function ExpenseList({ expenses, showDate }: { expenses: Expense[]; showDate?: boolean }) {
+export function ExpenseList({ expenses, showDate, overview = false }: {
+  expenses: Expense[];
+  showDate?: boolean;
+  overview?: boolean;
+}) {
   return (
     <ul className="divide-y divide-line">
       {expenses.map((e) => (
-        <ExpenseRow key={e.id} expense={e} showDate={showDate} />
+        <ExpenseRow key={e.id} expense={e} showDate={showDate} overview={overview} />
       ))}
     </ul>
   );
@@ -69,7 +77,7 @@ export function ExpenseDayGroups({ expenses }: { expenses: Expense[] }) {
     <div className="space-y-5">
       {groups.map(([date, items]) => (
         <section key={date} aria-label={formatDayHeading(date)}>
-          <div className="flex items-baseline justify-between gap-3 mb-1 rounded-control bg-surface-muted px-3 py-2.5">
+          <div className="mb-1 flex items-baseline justify-between gap-3 px-1 py-2">
             <h3 className="text-sm font-semibold text-ink-2">{formatDayHeading(date)}</h3>
             <span className="text-sm text-ink-3 tabular">−{formatCurrency(items.reduce((s, e) => s + e.amount, 0))}</span>
           </div>

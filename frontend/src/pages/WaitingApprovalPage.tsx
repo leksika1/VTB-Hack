@@ -9,6 +9,7 @@ import { Button } from '../components/ui/Button';
 import { ConfirmDialog } from '../components/ui/ConfirmDialog';
 import { FormError } from '../components/ui/Field';
 import { Presence } from '../components/ui/Presence';
+import { WelcomeStory } from '../components/layout/WelcomeStory';
 
 /**
  * Joined by a family code or link: until the owner approves, the family data is hidden (family.pending).
@@ -24,40 +25,36 @@ export function WaitingApprovalPage() {
   if (!family) return null;
 
   return (
-    <main className="min-h-dvh flex items-center justify-center px-4 py-10">
-      <div className="w-full max-w-md">
-        <div className="flex items-center gap-3 mb-8">
-          <BrandMark size={40} />
-          <span className="text-lg font-semibold text-ink">Общий план</span>
-        </div>
-        <div className="w-12 h-12 rounded-full bg-warning-soft text-warning flex items-center justify-center mb-4" aria-hidden>
-          <Hourglass size={22} />
-        </div>
-        <h1 className="text-[28px] font-bold text-ink leading-tight break-words">Ждём подтверждения</h1>
-        <p className="text-ink-2 mt-2">
-          {user ? `${user.name}, вы` : 'Вы'} отправили заявку в «{family.name}». Владелец семьи увидит её на вкладке
-          «Семья». Как только он подтвердит вход, здесь откроются бюджет и расходы — обновлять страницу не нужно.
-        </p>
-        <p className="text-sm text-ink-3 mt-3">Пока заявка не подтверждена, данные семьи не видны — так код не даст доступа постороннему.</p>
+    <div className="welcome">
+      <header className="welcome-brand"><BrandMark size={36} /><span>Общий план</span></header>
+      <main className="welcome-layout">
+        <WelcomeStory />
+        <section className="welcome-panel">
+          <div className="mb-4 flex h-12 w-12 items-center justify-center rounded-[12px] bg-warning-soft text-warning" aria-hidden>
+            <Hourglass size={22} />
+          </div>
+          <h1 className="break-words text-[28px] font-semibold leading-tight text-ink">Ждём подтверждения</h1>
+          <p className="mt-2 text-ink-2">
+            {user ? `${user.name}, вы` : 'Вы'} отправили заявку в «{family.name}». Владелец семьи увидит её на вкладке
+            «Семья». Как только он подтвердит вход, здесь откроются бюджет и расходы — обновлять страницу не нужно.
+          </p>
+          <p className="mt-3 text-sm text-ink-3">Пока заявка не подтверждена, данные семьи не видны — так код не даст доступа постороннему.</p>
 
-        <div className="mt-6 flex flex-col sm:flex-row gap-2.5">
-          <Button
-            variant="secondary"
-            icon={<Refresh size={16} />}
-            loading={reload.pending}
-            onClick={async () => {
-              const res = await reload.run();
-              if (res.ok && useFamilyStore.getState().family?.pending) addToast('Заявку ещё не подтвердили', 'info');
-            }}
-          >
-            Проверить
-          </Button>
-          <Button variant="ghost" icon={<LogOut size={16} />} onClick={() => setConfirmLeave(true)}>
-            Отменить заявку
-          </Button>
-        </div>
-        {reload.error && <FormError>{reload.error}</FormError>}
-      </div>
+          <div className="mt-6 flex flex-col gap-2.5 sm:flex-row">
+            <Button className="flex-1" variant="secondary" icon={<Refresh size={16} />} loading={reload.pending}
+              onClick={async () => {
+                const res = await reload.run();
+                if (res.ok && useFamilyStore.getState().family?.pending) addToast('Заявку ещё не подтвердили', 'info');
+              }}>
+              Проверить
+            </Button>
+            <Button className="flex-1" variant="ghost" icon={<LogOut size={16} />} onClick={() => setConfirmLeave(true)}>
+              Отменить заявку
+            </Button>
+          </div>
+          {reload.error && <FormError>{reload.error}</FormError>}
+        </section>
+      </main>
 
       <Presence show={confirmLeave}>
         <ConfirmDialog
@@ -74,6 +71,6 @@ export function WaitingApprovalPage() {
           <p>Чтобы войти в «{family.name}» позже, понадобится код или ссылка-приглашение.</p>
         </ConfirmDialog>
       </Presence>
-    </main>
+    </div>
   );
 }

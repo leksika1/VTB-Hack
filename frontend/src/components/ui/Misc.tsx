@@ -21,13 +21,17 @@ export function Avatar({ user, size = 'md' }: { user: Pick<User, 'name' | 'color
   );
 }
 
-export function CategoryIcon({ category, size = 'md' }: { category: ExpenseCategory; size?: 'sm' | 'md' }) {
+export function CategoryIcon({ category, size = 'md', shape = 'square' }: {
+  category: ExpenseCategory;
+  size?: 'sm' | 'md';
+  shape?: 'circle' | 'square';
+}) {
   const cfg = CATEGORIES[category];
   const Icon = cfg.icon;
   const dims = size === 'sm' ? 'w-8 h-8' : 'w-10 h-10';
   return (
     <span
-      className={`${dims} rounded-full inline-flex items-center justify-center shrink-0`}
+      className={`${dims} ${shape === 'square' ? 'rounded-[12px]' : 'rounded-full'} inline-flex items-center justify-center shrink-0`}
       style={{ backgroundColor: cfg.softColor, color: cfg.inkColor }}
       aria-hidden
     >
@@ -47,21 +51,21 @@ export function MonthSwitcher() {
   const currentYear = Number(currentMonthKey.slice(0, 4));
 
   return (
-    <div className="inline-flex h-14 select-none items-center rounded-full bg-surface px-1">
+    <div className="month-switcher inline-flex min-h-12 select-none items-center rounded-xl bg-surface px-1">
       <IconButton label="Предыдущий месяц" onClick={() => setMonthKey(shiftMonth(monthKey, -1))}
-        disabled={monthKey === `${firstYear}-01`} className="!size-8 sm:!size-10 !rounded-full shrink-0">
+        disabled={monthKey === `${firstYear}-01`} className="!size-11 !rounded-xl shrink-0">
         <ChevronLeft size={20} />
       </IconButton>
-      <div className="flex flex-col items-center justify-center">
-        <div className="flex items-center gap-1">
-          <Select aria-label="Месяц" dimension="s" className="w-30" value={month}
+      <div className="flex min-w-0 flex-col items-center justify-center">
+        <div className="month-switcher-fields flex min-w-0 items-center gap-1">
+          <Select aria-label="Месяц" dimension="s" className="month-select" value={month}
             onChange={(event) => setMonthKey(`${year}-${event.target.value}`)}>
             {Array.from({ length: 12 }, (_, index) => {
               const value = String(index + 1).padStart(2, '0');
               return <Option key={value} value={value}>{formatMonthName(index + 1)}</Option>;
             })}
           </Select>
-          <Select aria-label="Год" dimension="s" className="w-21" value={year}
+          <Select aria-label="Год" dimension="s" className="year-select" value={year}
             onChange={(event) => setMonthKey(`${event.target.value}-${month}`)}>
             {Array.from({ length: currentYear - firstYear + 1 }, (_, index) => {
               const value = String(currentYear - index);
@@ -74,7 +78,7 @@ export function MonthSwitcher() {
         )}
       </div>
       <IconButton label="Следующий месяц" onClick={() => setMonthKey(shiftMonth(monthKey, 1))}
-        disabled={monthKey >= `${currentYear}-12`} className="!size-8 sm:!size-10 !rounded-full shrink-0">
+        disabled={monthKey >= `${currentYear}-12`} className="!size-11 !rounded-xl shrink-0">
         <ChevronRight size={20} />
       </IconButton>
     </div>

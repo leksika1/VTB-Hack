@@ -15,7 +15,7 @@ const FILL: Record<NonNullable<ProgressBarProps['tone']>, string> = {
   accent: 'var(--accent)',
   warning: 'var(--warning-bar)',
   danger: 'var(--danger)',
-  inverse: '#ffffff',
+  inverse: 'var(--hero-ink)',
 };
 
 export function ProgressBar({ value, reserved = 0, max, tone = 'accent', label, size = 'md' }: ProgressBarProps) {
@@ -35,14 +35,18 @@ export function ProgressBar({ value, reserved = 0, max, tone = 'accent', label, 
   };
 
   if (!reserved && value <= max && (tone === 'accent' || tone === 'danger')) {
-    return <ProgressPage {...progressProps} percent={spentPct} appearance={tone === 'danger' ? 'error' : 'primary'} />;
+    return (
+      <ProgressPage {...progressProps} percent={spentPct}
+        className={`app-progress ${size === 'sm' ? 'app-progress-sm' : 'app-progress-md'}`}
+        appearance={tone === 'danger' ? 'error' : 'primary'} />
+    );
   }
 
   return (
     <div
       {...progressProps}
-      className={`relative w-full ${size === 'sm' ? 'h-2' : 'h-3'} rounded-full overflow-hidden
-        ${inverse ? 'bg-white/20' : 'bg-track'}`}
+      className={`relative w-full ${size === 'sm' ? 'h-1.5' : 'h-2'} overflow-hidden rounded-full`}
+      style={{ background: inverse ? 'var(--hero-line)' : 'var(--track)' }}
     >
       <div className="absolute inset-y-0 left-0 rounded-full transition-[width] duration-500" style={{ width: `${spentPct}%`, background: fill }} />
       {reservedPct > 0 && (

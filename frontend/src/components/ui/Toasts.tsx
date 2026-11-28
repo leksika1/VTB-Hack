@@ -22,6 +22,7 @@ export function Toasts() {
           className={`${toast.leaving ? 'animate-toast-out' : 'animate-sheet-in'} pointer-events-auto`}
         >
           <StyledNotificationItem
+            className="app-toast"
             status={toast.type}
             isBorderHidden
             displayStatusIcon
