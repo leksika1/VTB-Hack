@@ -2,7 +2,7 @@ import { useMemo, useSyncExternalStore } from 'react';
 import { flushSync } from 'react-dom';
 import { useUIStore, type Theme } from '../store/uiStore';
 
-export const themeBackground = { light: '#f6f6f8', dark: '#0e1016' };
+export const themeBackground = { light: '#f2f4f7', dark: '#0f131a' };
 
 const darkMedia = () => window.matchMedia('(prefers-color-scheme: dark)');
 

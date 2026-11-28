@@ -1,4 +1,4 @@
-import { useLayoutEffect, useRef, useState } from 'react';
+import { useLayoutEffect, useRef, useState, type ReactNode } from 'react';
 import { T } from '@admiral-ds/react-ui';
 import type { AccountMemberSummary, AccountSummary } from '../../types';
 import { useMonthChanged } from '../../hooks/useMonthChanged';
@@ -25,7 +25,7 @@ export function FamilyAccountCard() {
   const own = currentUserId ? account.data?.members.find((member) => member.memberId === currentUserId) : undefined;
   const due = own?.due ?? 0;
   const canTopUp = month === toMonthKey();
-  const title = canTopUp ? 'На общем счёте' : `На общем счёте на конец ${formatMonthGenitive(month)}`;
+  const accountContext = canTopUp ? null : `На конец ${formatMonthGenitive(month)}`;
   const heroRef = useRef<HTMLElement>(null);
   const contentRef = useRef<HTMLDivElement>(null);
   const naturalHeight = useRef(0);
@@ -72,13 +72,17 @@ export function FamilyAccountCard() {
   };
 
   return (
-    <Card className="account-card">
-      <section ref={heroRef} className="brand-surface account-hero overflow-clip" aria-labelledby="family-account-title"
-        aria-busy={account.loading || undefined}>
-        <div ref={contentRef} className={`account-hero-content ${canTopUp ? 'min-h-80' : 'min-h-64'}`}>
-          <T as="h2" id="family-account-title" font="Header/H5" color="Special/Static White">{title}</T>
+    <section className="account-card" aria-label="Общий счёт и быстрые действия">
+      <Card as="div" tone="brand" className="account-hero overflow-clip">
+        <section ref={heroRef} aria-labelledby="family-account-title"
+          aria-busy={account.loading || undefined}>
+          <div ref={contentRef} className="account-hero-content">
+            <T as="h2" id="family-account-title" font="Body/Body 2 Short" color="Special/Static White" className="account-eyebrow">
+              Общий счёт
+            </T>
+            {accountContext && <p className="account-context">{accountContext}</p>}
 
-          {!account.data && account.loading && <AccountHeroSkeleton canTopUp={canTopUp} />}
+          {!account.data && account.loading && <AccountHeroSkeleton />}
 
           {!account.data && account.error && (
             <div role="alert" className="flex min-h-48 flex-col items-center justify-center text-center">
@@ -93,11 +97,11 @@ export function FamilyAccountCard() {
             <>
               <div className="mt-4 flex items-center gap-2">
                 <p key={month} className={`balance-number account-balance ${monthIn}`}>
-                  <ConcealedAmount visible={amountsVisible}>{formatBalance(account.data.balance)}</ConcealedAmount>
+                  <BalanceAmount amount={account.data.balance} visible={amountsVisible} />
                 </p>
                 <IconButton
                   label={amountsVisible ? 'Скрыть суммы счёта' : 'Показать суммы счёта'}
-                  className="account-visibility !size-9 !rounded-full"
+                  className="account-visibility !size-11 !rounded-full"
                   onClick={() => setAmountsVisible((visible) => !visible)}
                 >
                   <Eye size={20} />
@@ -114,16 +118,11 @@ export function FamilyAccountCard() {
                 </div>
                 <div>
                   <dt>Вам осталось внести</dt>
-                  <dd><ConcealedAmount visible={amountsVisible}>{formatCurrency(due)}</ConcealedAmount></dd>
+                  <dd className={due > 0 ? 'attention' : undefined}>
+                    <ConcealedAmount visible={amountsVisible}>{formatCurrency(due)}</ConcealedAmount>
+                  </dd>
                 </div>
               </dl>
-              <div className="relative">
-                <div className="account-top-up-motion pt-4" data-visible={canTopUp} inert={!canTopUp}>
-                  <Button className="account-top-up" icon={<Plus size={16} />} onClick={topUp}>
-                    {due > 0 ? 'Докинуть свою долю' : 'Пополнить общий счёт'}
-                  </Button>
-                </div>
-              </div>
               {account.error && (
                 <div role="alert" className="mt-3 flex flex-wrap items-center gap-2 text-sm text-ink-2">
                   <span>Не удалось обновить данные.</span>
@@ -132,27 +131,32 @@ export function FamilyAccountCard() {
               )}
             </>
           )}
-        </div>
-      </section>
+          </div>
+        </section>
+      </Card>
 
-      <div className="account-tools">
-        <div className="account-actions">
-          <Button variant="secondary" icon={<Plus size={21} />} onClick={() => openModal({ type: 'expenseForm' })}>
-            Добавить покупку
-          </Button>
-          <Button variant="secondary" icon={<Calendar size={21} />} onClick={() => openModal({ type: 'paymentForm' })}>
-            Добавить платёжку
-          </Button>
-          <Button variant="secondary" icon={<Receipt size={21} />} onClick={() => setTab('records')}>
-            Из покупок или выписки
-          </Button>
-        </div>
+      <div className="account-actions" aria-label="Быстрые действия">
+        <AccountAction icon={<Plus size={23} />} label="Добавить покупку" onClick={() => openModal({ type: 'expenseForm' })} />
+        <AccountAction icon={<Calendar size={23} />} label="Добавить платёжку" onClick={() => openModal({ type: 'paymentForm' })} />
+        <AccountAction icon={<Receipt size={23} />} label="Из покупок или выписки" onClick={() => setTab('records')} />
+        {account.data && canTopUp && (
+          <AccountAction icon={<Plus size={23} />} label={due > 0 ? 'Докинуть свою долю' : 'Пополнить общий счёт'} onClick={topUp} />
+        )}
       </div>
-    </Card>
+    </section>
   );
 }
 
-function AccountHeroSkeleton({ canTopUp }: { canTopUp: boolean }) {
+function AccountAction({ icon, label, onClick }: { icon: ReactNode; label: string; onClick: () => void }) {
+  return (
+    <button type="button" className="account-action" onClick={onClick}>
+      <span className="account-action-icon" aria-hidden>{icon}</span>
+      <span className="account-action-label">{label}</span>
+    </button>
+  );
+}
+
+function AccountHeroSkeleton() {
   return (
     <div className="animate-pulse" aria-label="Загрузка общего счёта">
       <div className="mt-5 h-12 w-52 max-w-full rounded-control bg-white/20" />
@@ -161,12 +165,21 @@ function AccountHeroSkeleton({ canTopUp }: { canTopUp: boolean }) {
         <div className="h-14 rounded-2xl bg-white/15" />
         <div className="col-span-2 h-14 rounded-2xl bg-white/15 sm:col-span-1" />
       </div>
-      {canTopUp && <div className="mt-4 h-12 w-52 max-w-full rounded-control bg-white/20" />}
     </div>
   );
 }
 
-function ConcealedAmount({ visible, children }: { visible: boolean; children: string }) {
+function BalanceAmount({ amount, visible }: { amount: number; visible: boolean }) {
+  const formatted = formatBalance(amount);
+  const parts = formatted.match(/^(.*?)(,\d{2}\s*₽)$/);
+  return (
+    <ConcealedAmount visible={visible}>
+      {parts ? <>{parts[1]}<span className="account-balance-cents">{parts[2]}</span></> : formatted}
+    </ConcealedAmount>
+  );
+}
+
+function ConcealedAmount({ visible, children }: { visible: boolean; children: ReactNode }) {
   return <>
     <span className={visible ? undefined : 'amount-concealed'} aria-hidden={!visible || undefined}>{children}</span>
     {!visible && <span className="sr-only">Сумма скрыта</span>}
@@ -200,13 +213,14 @@ function ContributionsCard({ month, summary, detailed, loading = false, error = 
   onRetry?: () => Promise<void>;
 }) {
   const family = useFamilyStore((s) => s.family);
+  const currentUserId = useFamilyStore((s) => s.currentUserId);
   const [membersOpen, setMembersOpen] = useState(true);
 
   return (
-    <Card className="px-3 py-3">
+    <Card className="contributions-card px-3 py-3 sm:px-4 sm:py-4">
       <Disclosure title={detailed ? 'Взносы участников' : `Взносы за ${formatMonthLower(month)}`}
         open={membersOpen} onOpenChange={setMembersOpen}
-        className="select-none">
+        className="contributions-disclosure select-none">
         {loading && !summary && <ContributionSkeleton />}
         {error && !summary && onRetry && (
           <InlineLoadError message={error} loading={loading} onRetry={onRetry} />
@@ -216,7 +230,10 @@ function ContributionsCard({ month, summary, detailed, loading = false, error = 
             <ul key={month} className="space-y-2 pt-1">
               {summary.members.map((member) => (
                 <ContributionMemberRow key={member.memberId} member={member} detailed={detailed}
-                  color={family?.members.find((item) => item.id === member.memberId)?.color} />
+                  color={family?.members.find((item) => item.id === member.memberId)?.color}
+                  isCurrent={member.memberId === currentUserId}
+                  isOwner={family?.ownerId === member.memberId
+                    || family?.members.find((item) => item.id === member.memberId)?.isOwner === true} />
               ))}
             </ul>
             <div className="mt-3 border-t border-line pt-2">
@@ -229,10 +246,12 @@ function ContributionsCard({ month, summary, detailed, loading = false, error = 
   );
 }
 
-function ContributionMemberRow({ member, color, detailed }: {
+function ContributionMemberRow({ member, color, detailed, isCurrent, isOwner }: {
   member: AccountMemberSummary;
   color?: string;
   detailed: boolean;
+  isCurrent: boolean;
+  isOwner: boolean;
 }) {
   const owes = member.status === 'owes';
   const overpaid = member.status === 'overpaid';
@@ -246,6 +265,10 @@ function ContributionMemberRow({ member, color, detailed }: {
   const covered = member.share > 0
     ? `внёс ${formatPercent(Math.round(((member.contributed + member.paidPersonally) / member.share) * 100))} своей доли`
     : 'без доли в тратах';
+  const coveredPercent = member.share > 0
+    ? Math.max(0, Math.round(((member.contributed + member.paidPersonally) / member.share) * 100))
+    : 0;
+  const progress = Math.min(coveredPercent, 100);
 
   if (detailed) {
     return (
@@ -274,15 +297,26 @@ function ContributionMemberRow({ member, color, detailed }: {
   }
 
   return (
-    <li className="flex items-center gap-3 rounded-control bg-surface px-3 py-2">
-      <Avatar user={{ name: member.name, color: color ?? 'var(--accent)' }} size="sm" />
-      <div className="min-w-0 flex-1">
-        <p className="truncate font-medium">{member.name}</p>
-        <p className={`text-sm ${tone}`}>{covered}</p>
+    <li className="contribution-member">
+      <div className="contribution-member-head">
+        <Avatar user={{ name: member.name, color: color ?? 'var(--accent)' }} size="sm" />
+        <div className="min-w-0 flex-1">
+          <p className="truncate font-medium text-ink">
+            {member.name}
+            {(isCurrent || isOwner) && (
+              <span className="font-normal text-ink-2"> · {[isCurrent && 'Вы', isOwner && 'Владелец'].filter(Boolean).join(', ')}</span>
+            )}
+          </p>
+          <p className="text-sm text-ink-2">{covered}</p>
+        </div>
+        <p className={`contribution-result shrink-0 text-right text-sm font-semibold tabular ${tone}`}>
+          {settlement}
+        </p>
       </div>
-      <p className={`shrink-0 text-right text-sm font-medium tabular ${tone}`}>
-        {settlement}
-      </p>
+      <div className="contribution-progress" role="progressbar" aria-label={`${member.name}: ${covered}`}
+        aria-valuemin={0} aria-valuemax={100} aria-valuenow={progress}>
+        <span className={owes ? 'is-danger' : overpaid ? 'is-success' : ''} style={{ width: `${progress}%` }} />
+      </div>
     </li>
   );
 }

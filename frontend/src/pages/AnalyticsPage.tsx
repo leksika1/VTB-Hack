@@ -6,12 +6,12 @@ import { CATEGORIES } from '../utils/categories';
 import { formatBalance, formatCurrency } from '../utils/currency';
 import { formatMonthLower } from '../utils/date';
 import { FamilyContributionsCard } from '../components/account/FamilyAccountCard';
-import { OperationsHistory } from '../components/expenses/OperationsHistory';
 import { GoalsCard } from '../components/goals/GoalsCard';
 import { PaymentList } from '../components/payments/PaymentList';
 import { Button } from '../components/ui/Button';
 import { Card, PageHeader, SectionHeader } from '../components/ui/Card';
 import { ChoiceChip } from '../components/ui/ChoiceChip';
+import { OperationsHistory } from '../components/expenses/OperationsHistory';
 import { EmptyState, ErrorState, Skeleton } from '../components/ui/Feedback';
 import { Calendar, Refresh } from '../components/ui/icons';
 import { CategoryIcon, MonthSwitcher } from '../components/ui/Misc';
@@ -72,7 +72,7 @@ function AnalyticsTrend({ month, series }: { month: string; series: AnalyticsMon
   return (
     <Card className="p-5">
       <SectionHeader title="Динамика за 6 месяцев" action={
-        <div className="flex flex-wrap gap-2" aria-label="Показатель графика">
+        <div className="segmented-control flex flex-wrap gap-1" aria-label="Показатель графика">
           <ChoiceChip dimension="s" selected={metric === 'expenses'} onClick={() => setMetric('expenses')}>Траты</ChoiceChip>
           <ChoiceChip dimension="s" selected={metric === 'accountBalance'} onClick={() => setMetric('accountBalance')}>
             Остаток на счёте
@@ -105,7 +105,7 @@ function AnalyticsTrend({ month, series }: { month: string; series: AnalyticsMon
                           style={{
                             height: `${height}%`,
                             bottom: `${bottom}%`,
-                            background: value < 0 ? 'var(--danger)' : 'var(--accent)',
+                            background: 'var(--accent)',
                             opacity: active ? 1 : 0.48,
                           }} />
                       )}
@@ -122,7 +122,11 @@ function AnalyticsTrend({ month, series }: { month: string; series: AnalyticsMon
             <figcaption className="mt-3 flex flex-wrap items-baseline justify-between gap-2 rounded-control bg-surface-muted px-3 py-2">
               <span className="text-sm text-ink-2">{formatMonthLower(selected.month)}</span>
               <span className="font-semibold tabular text-ink">{formatBalance(selected[metric])}</span>
-              {change && <span className={change.startsWith('+') ? 'text-danger' : 'text-success'}>{change}</span>}
+              {change && (
+                <span className={`analytics-change-chip ${change.startsWith('+') ? 'is-negative' : 'is-positive'}`}>
+                  {change}
+                </span>
+              )}
             </figcaption>
           )}
         </figure>
@@ -138,30 +142,39 @@ function CategoriesCard({ month, categories }: { month: string; categories: Anal
       {categories.length === 0 ? (
         <p className="py-6 text-center text-sm text-ink-2">В этом месяце трат не было.</p>
       ) : (
-        <ul className="divide-y divide-line">
-          {categories.map((category) => {
-            const config = CATEGORIES[category.category];
-            return (
-              <li key={category.category} className="py-3 first:pt-0 last:pb-0">
-                <div className="flex items-center gap-3">
-                  <CategoryIcon category={category.category} />
-                  <div className="min-w-0 flex-1">
-                    <div className="flex flex-wrap items-baseline justify-between gap-x-3 gap-y-1">
-                      <span className="font-medium text-ink">{config.label}</span>
-                      <span className="text-sm tabular text-ink-2">
-                        {formatCurrency(category.amount)} · {formatPercent(category.percent)}
-                      </span>
-                    </div>
-                    <div className="mt-2">
-                      <ProgressBar size="sm" value={category.percent} max={100}
-                        label={`${config.label}: ${formatPercent(category.percent)}`} />
+        <>
+          <div className="category-segments mb-4" role="img"
+            aria-label={categories.map((category) => `${CATEGORIES[category.category].label} ${formatPercent(category.percent)}`).join(', ')}>
+            {categories.map((category) => (
+              <span key={category.category}
+                style={{ width: `${category.percent}%`, background: CATEGORIES[category.category].color }} />
+            ))}
+          </div>
+          <ul className="divide-y divide-line">
+            {categories.map((category) => {
+              const config = CATEGORIES[category.category];
+              return (
+                <li key={category.category} className="py-3 first:pt-0 last:pb-0">
+                  <div className="flex items-center gap-3">
+                    <CategoryIcon category={category.category} />
+                    <div className="min-w-0 flex-1">
+                      <div className="flex flex-wrap items-baseline justify-between gap-x-3 gap-y-1">
+                        <span className="font-medium text-ink">{config.label}</span>
+                        <span className="text-sm tabular text-ink-2">
+                          {formatCurrency(category.amount)} · {formatPercent(category.percent)}
+                        </span>
+                      </div>
+                      <div className="mt-2">
+                        <ProgressBar size="sm" value={category.percent} max={100}
+                          label={`${config.label}: ${formatPercent(category.percent)}`} />
+                      </div>
                     </div>
                   </div>
-                </div>
-              </li>
-            );
-          })}
-        </ul>
+                </li>
+              );
+            })}
+          </ul>
+        </>
       )}
     </Card>
   );

@@ -7,6 +7,7 @@ import { formatCurrency } from '../../utils/currency';
 import { formatDateShort, formatDueIn } from '../../utils/date';
 import { isOverdue } from '../../domain/budget';
 import { Badge, CategoryIcon } from '../ui/Misc';
+import { Button } from '../ui/Button';
 import { Check, Update } from '../ui/icons';
 import { paymentMethodLabel, recurrenceLabels, splitLabels } from './paymentLabels';
 
@@ -16,10 +17,42 @@ export function PaymentStatusBadge({ payment }: { payment: Payment }) {
   return <Badge tone="accent">Предстоит</Badge>;
 }
 
-function PaymentRow({ payment, paidDate }: { payment: Payment; paidDate?: string }) {
+function PaymentRow({ payment, paidDate, overview = false }: {
+  payment: Payment;
+  paidDate?: string;
+  overview?: boolean;
+}) {
   const openModal = useUIStore((state) => state.openModal);
   const actualDate = paidDate ?? payment.dueDate;
   const open = () => openModal({ type: 'paymentDetails', paymentId: payment.id });
+
+  if (overview) {
+    const details = [
+      formatDateShort(actualDate),
+      payment.status === 'upcoming' ? formatDueIn(payment.dueDate) : 'оплачено',
+      splitLabels[payment.splitMode],
+      payment.recurrence !== 'once' ? recurrenceLabels[payment.recurrence] : null,
+      paymentMethodLabel(payment),
+    ].filter(Boolean);
+    const canPay = payment.status === 'upcoming' && payment.paymentMethod === 'manual';
+
+    return (
+      <li className="overview-payment-row">
+        <button type="button" className="overview-payment-main" onClick={open}
+          aria-label={`Открыть платёж «${payment.title}»`}>
+          <CategoryIcon category={payment.category} shape="square" />
+          <span className="min-w-0 text-left">
+            <T as="span" font="Subtitle/Subtitle 2" className="block truncate text-ink">{payment.title}</T>
+          </span>
+        </button>
+        <span className="overview-payment-side">
+          <T as="span" font="Subtitle/Subtitle 2" className="tabular whitespace-nowrap text-ink">{formatCurrency(payment.amount)}</T>
+          {canPay && <Button size="sm" variant="secondary" onClick={open}>Оплатить</Button>}
+        </span>
+        <span className="overview-payment-details text-sm text-ink-2">{details.join(' · ')}</span>
+      </li>
+    );
+  }
 
   return (
     <li className="grid cursor-pointer grid-cols-[auto_minmax(0,1fr)] items-start gap-2.5 rounded-control px-1 py-3 outline-none first:pt-1 last:pb-1 hover:bg-surface-muted focus-visible:ring-2 focus-visible:ring-accent"
@@ -48,15 +81,17 @@ function PaymentRow({ payment, paidDate }: { payment: Payment; paidDate?: string
   );
 }
 
-export function PaymentList({ payments, paidDates }: {
+export function PaymentList({ payments, paidDates, overview = false }: {
   payments: Payment[];
   editable?: boolean;
   paidDates?: ReadonlyMap<string, string>;
+  overview?: boolean;
 }) {
   const expenses = useDataStore((state) => state.expenses);
   const actualDates = useMemo(() => paidDates ?? new Map(expenses.flatMap((expense) =>
     expense.paymentId ? [[expense.paymentId, expense.date] as const] : [])), [expenses, paidDates]);
   return <ul className="divide-y divide-line">
-    {payments.map((payment) => <PaymentRow key={payment.id} payment={payment} paidDate={actualDates.get(payment.id)} />)}
+    {payments.map((payment) => <PaymentRow key={payment.id} payment={payment}
+      paidDate={actualDates.get(payment.id)} overview={overview} />)}
   </ul>;
 }

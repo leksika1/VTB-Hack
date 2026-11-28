@@ -1,6 +1,6 @@
 import { useEffect, useState, type ClipboardEvent, type FormEvent } from 'react';
-import { ArrowLeft, Bank, Play, Deposit } from '../components/ui/icons';
-import { NotificationItem, NotificationItemButtonPanel, NotificationItemContent, ProgressPage, T } from '@admiral-ds/react-ui';
+import { ArrowLeft, Bank, Play } from '../components/ui/icons';
+import { NotificationItem, NotificationItemButtonPanel, NotificationItemContent, T } from '@admiral-ds/react-ui';
 import type { InvitePreview } from '../types';
 import {
   clearLinkToken,
@@ -23,6 +23,7 @@ import { BrandMark } from '../components/layout/AppShell';
 import { Field, FormError } from '../components/ui/Field';
 import { Button } from '../components/ui/Button';
 import { Skeleton } from '../components/ui/Feedback';
+import { WelcomeStory } from '../components/layout/WelcomeStory';
 
 type Mode = 'create' | 'join' | 'login';
 
@@ -77,24 +78,7 @@ export function OnboardingPage({ invite, onInviteDismiss }: OnboardingPageProps)
     <div className="welcome">
       <header className="welcome-brand"><BrandMark size={36} /><T font="Header/H5">Общий план</T></header>
       <main className="welcome-layout">
-        <section className="welcome-story" aria-label="Семейный бюджет">
-          <T as="h2" font="Header/H1" color="Special/Static White">Общий план для всей семьи</T>
-          <T as="p" font="Body/Body 1 Long" color="Special/Static White" className="mt-3 max-w-sm">Общий счёт, взносы и платежи по расписанию.</T>
-          <div className="welcome-goal" aria-label="Пример семейной цели">
-            <div className="welcome-goal-heading">
-              <span className="welcome-goal-icon"><Deposit size={26} aria-hidden /></span>
-              <div>
-                <T as="div" font="Caption/Caption 1" color="Neutral/Neutral 70">Цель демо-семьи</T>
-                <T as="div" font="Subtitle/Subtitle 2">Стиральная машина</T>
-              </div>
-            </div>
-            <div className="mt-4 flex flex-wrap items-baseline gap-x-2">
-              <T font="Header/H3">45 000 ₽</T>
-              <T font="Body/Body 2 Short" color="Neutral/Neutral 70">из 60 000 ₽</T>
-            </div>
-            <ProgressPage percent={75} role="progressbar" aria-label="Накоплено на цель" aria-valuemin={0} aria-valuemax={100} aria-valuenow={75} />
-          </div>
-        </section>
+        <WelcomeStory />
         <section className="welcome-panel">
           {vtbConfirmed && (
             <NotificationItem status="success" displayStatusIcon isBorderHidden className="mb-6">
