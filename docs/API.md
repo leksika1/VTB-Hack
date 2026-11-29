@@ -61,6 +61,28 @@ Bearer имеет приоритет, если переданы оба спос�
 В банковском контуре источник выписки заменяется через интерфейс `CardStatementProvider`, а формат
 результата остаётся тем же CSV, который проверяет серверный импорт.
 
+`POST /imports/{id}/lines/{lineId}/dismiss` скрывает строку неподтверждённого импорта. Отпечаток скрытой
+операции запоминается для этого участника, поэтому такая же покупка не предлагается в следующем импорте;
+предложения, которые показали три раза в разные дни, скрываются автоматически. Ответ — обновлённый импорт
+без скрытых строк.
+Реализация: [`backend/app/api/money.py`](../backend/app/api/money.py),
+[`backend/app/services/imports.py`](../backend/app/services/imports.py),
+[`backend/app/schemas.py`](../backend/app/schemas.py).
+
+## Категории
+
+- `GET /categories` возвращает пять встроенных и семейные категории. Встроенные категории имеют
+  `builtin: true`, семейные — ключ `custom:{id}`.
+- `POST /categories {name}` создаёт семейную категорию; `PATCH /categories/{id} {name}` переименовывает,
+  `DELETE /categories/{id}` удаляет. Управлять семейным справочником может любой активный участник;
+  одинаковые названия без учёта регистра запрещены, лимит — 30 своих категорий.
+- При удалении категории расходы, платежи, правила подсказок и планы бюджета переносятся в `other`, поэтому
+  исторические записи не получают несуществующий ключ.
+
+Реализация и ограничения: [`backend/app/api/categories.py`](../backend/app/api/categories.py),
+[`backend/app/services/categories.py`](../backend/app/services/categories.py),
+[`backend/migrations/versions/20261129_0015_family_categories.py`](../backend/migrations/versions/20261129_0015_family_categories.py).
+
 ## Обязательные платежи
 
 `POST/PUT /payments` поддерживает:
@@ -69,13 +91,17 @@ Bearer имеет приоритет, если переданы оба спос�
 - `recurrence: once|weekly|monthly|quarterly|yearly|custom`, `interval`, `intervalUnit`,
   `endMode: never|date|count`, `endDate`, `occurrences`;
 - деление `none|equal|shares`;
-- `paymentMethod: autopay|manual`.
+- `paymentMethod: autopay|online|transfer`. Устаревшее входное значение `manual` временно нормализуется
+  в `online`, но в ответах не возвращается.
 
 Для автоплатежа обязательны `autopayType`, `providerCategory`, `providerName`,
 `providerIdentifier`; лимит задаётся `limitAmount`. Разрешённые комбинации возвращает
-`GET /payments/autopay-catalog`. Для ручной оплаты `paymentDetails` содержит получателя, способ
+`GET /payments/autopay-catalog`. Для `online` и `transfer` поле `paymentDetails` содержит получателя, способ
 `sbp_phone|card|bank_account|uin`, реквизиты и назначение. В списках карта маскируется, полный номер
 возвращает только `GET /payments/{id}`.
+Контракт и проверка значений: [`backend/app/schemas.py`](../backend/app/schemas.py),
+[`backend/app/services/finance.py`](../backend/app/services/finance.py), миграция старого `manual`:
+[`backend/migrations/versions/20261129_0014_payment_methods_and_import_suggestions.py`](../backend/migrations/versions/20261129_0014_payment_methods_and_import_suggestions.py).
 
 - `POST /payments/{id}/pay` — оплатить с общего счёта; при нехватке 409 с суммой дефицита.
 - `POST /payments/{id}/paid` — совместимый маршрут «записать оплату»/«вернуть».
@@ -89,14 +115,24 @@ Bearer имеет приоритет, если переданы оба спос�
 ## Общий счёт и отчёты
 
 - `POST /account/contributions` — пополнение.
+- `GET /account/auto-topups` — расписания активных участников семьи. `POST /account/auto-topups` создаёт
+  своё еженедельное или ежемесячное правило; `PATCH/DELETE /account/auto-topups/{id}` меняют или удаляют
+  только правило текущего участника. Ежемесячный запуск задаётся числом 1–28 либо последним днём месяца;
+  на участника можно создать не больше трёх правил.
 - `GET /account/summary?month=YYYY-MM` — остаток, план, остаток после плана, взносы и по каждому
   участнику: доля, личная оплата, `due`, `overpaid`, проценты, статус и `topUpSuggestion`.
 - `GET /analytics?month=YYYY-MM&months=6` — месячные ряды, категории, топ, взносы/доли и платежи.
 - `GET /calendar?month=YYYY-MM` — расходы, платежи и фактический/плановый остаток по дням.
 - `GET/PATCH /me/preferences` — `debtReminderThreshold` (по умолчанию 1 000 ₽),
-  `defaultSplit: equal|none|ask`, `calendarEnabled`. Тема остаётся на клиенте.
+  `defaultSplit: equal|none|ask`, `calendarEnabled`, `splitNotifications`. Тема остаётся на клиенте.
 
 Уведомление о долге получает только сам участник, не чаще одного раза за месяц.
+При создании или значимом изменении разделённой траты участники с ненулевой долей, кроме автора, получают
+адресное уведомление `split_expense`; его можно отключить через `splitNotifications: false`.
+Реализация: [`backend/app/api/autotopup.py`](../backend/app/api/autotopup.py),
+[`backend/app/services/autotopup.py`](../backend/app/services/autotopup.py),
+[`backend/app/services/notifications.py`](../backend/app/services/notifications.py),
+[`backend/app/services/me.py`](../backend/app/services/me.py).
 
 ## Персональные данные и журнал
 

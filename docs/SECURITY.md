@@ -7,6 +7,12 @@
 - Решения по заявкам и исключение участников проверяют `owner_id` на сервере; скрытая кнопка фронта не
   считается защитой.
 - Любой активный участник может исправлять семейные бюджетные записи — это осознанное правило продукта.
+- Семейный справочник категорий меняет любой активный участник; автопополнение меняет только его автор,
+  а черновик импорта и скрытые предложения доступны только создавшему их участнику.
+
+Проверки прав: [`backend/app/services/categories.py`](../backend/app/services/categories.py),
+[`backend/app/services/autotopup.py`](../backend/app/services/autotopup.py),
+[`backend/app/services/imports.py`](../backend/app/services/imports.py).
 
 ## Аутентификация и перебор
 
@@ -58,8 +64,14 @@ KMS/HSM банка и токенизацию карт. Предваритель�
 - Операции создания денежных записей, оплаты, бюджета, цели и карточного импорта поддерживают
   scoped idempotency key; платёж блокируется до проверки остатка.
 - Автоплатёж использует `FOR UPDATE SKIP LOCKED`, уникальный расход на payment_id и уникальность серии.
+- Автопополнение использует `FOR UPDATE SKIP LOCKED` и уникальность пары «правило + дата»; уход или блокировка
+  участника выключает его правила.
 - Есть лимиты IP/участника, лимит размера тела и числа записей семьи.
 - Сессии, idempotency records, уведомления и незавершённые импорты очищаются фоново.
+
+Фоновые блокировки и ограничения: [`backend/app/services/finance.py`](../backend/app/services/finance.py),
+[`backend/app/services/autotopup.py`](../backend/app/services/autotopup.py),
+[`backend/migrations/versions/20261129_0016_autotopup_split_notifications.py`](../backend/migrations/versions/20261129_0016_autotopup_split_notifications.py).
 
 ## Результаты аудита 2026-11-29
 
