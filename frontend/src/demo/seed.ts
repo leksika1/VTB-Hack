@@ -202,6 +202,18 @@ export function createDemoSeed(): DemoState {
       body: 'Сумма рассчитана по разделённым покупкам, взносам и личным оплатам.',
       data: { month, due: 2000.14 }, dedupeKey: `debt_reminder:${month}`, createdAt: now, readAt: null,
     }],
+    auditEvents: [
+      {
+        id: 'demo-audit-1', action: 'expense.create', actorId: petyaId, actorName: 'Петя',
+        entityType: 'expense', entityId: 'demo-expense-food', summary: 'Покупка «Продукты на неделю» 6 850,40 ₽',
+        requestId: null, createdAt: now - HOUR_MS,
+      },
+      {
+        id: 'demo-audit-2', action: 'contribution.create', actorId: mashaId, actorName: 'Маша',
+        entityType: 'account_contribution', entityId: 'demo-account-masha', summary: 'Пополнение общего счёта 18 000,00 ₽',
+        requestId: null, createdAt: now - 2 * HOUR_MS,
+      },
+    ],
     imports: [],
     categoryRules: {},
     preferences: Object.fromEntries(members.map((member) => [member.id, {

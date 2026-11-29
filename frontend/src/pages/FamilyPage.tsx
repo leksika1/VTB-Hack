@@ -1,8 +1,11 @@
+import { useEffect, useState } from 'react';
 import { Check, Users, CloseIcon } from '../components/ui/icons';
 import { T } from '@admiral-ds/react-ui';
-import type { User } from '../types';
+import type { AuditEvent, User } from '../types';
 import {
   approveMember,
+  errorMessage,
+  getFamilyAudit,
   rejectMember,
 } from '../api/client';
 import { useAsyncAction } from '../hooks/useAsyncAction';
@@ -71,10 +74,66 @@ export function FamilyPage() {
         </div>
 
         <div className="space-y-5 min-w-0">
+          <AuditHistoryCard />
           <FamilyFaq />
         </div>
       </div>
     </>
+  );
+}
+
+function AuditHistoryCard() {
+  const [items, setItems] = useState<AuditEvent[]>([]);
+  const [cursor, setCursor] = useState<string | null>(null);
+  const [loading, setLoading] = useState(true);
+  const [error, setError] = useState<string | null>(null);
+
+  const load = async (next?: string | null) => {
+    setLoading(true);
+    setError(null);
+    try {
+      const page = await getFamilyAudit(next);
+      setItems((current) => next ? [...current, ...page.items] : page.items);
+      setCursor(page.nextCursor);
+    } catch (cause) {
+      setError(errorMessage(cause));
+    } finally {
+      setLoading(false);
+    }
+  };
+
+  useEffect(() => {
+    let active = true;
+    getFamilyAudit().then(
+      (page) => {
+        if (!active) return;
+        setItems(page.items);
+        setCursor(page.nextCursor);
+      },
+      (cause) => { if (active) setError(errorMessage(cause)); },
+    ).finally(() => { if (active) setLoading(false); });
+    return () => { active = false; };
+  }, []);
+  return (
+    <Card className="p-5">
+      <SectionHeader title="История изменений" subtitle="Действия подтверждённых участников" />
+      {items.length ? (
+        <ul className="divide-y divide-line">
+          {items.map((event) => (
+            <li key={event.id} className="py-3 first:pt-0">
+              <p className="font-medium text-ink">{event.summary}</p>
+              <p className="mt-1 text-sm text-ink-3">
+                {event.actorName} · {new Date(event.createdAt).toLocaleString('ru-RU')}
+              </p>
+            </li>
+          ))}
+        </ul>
+      ) : !loading && !error ? <p className="text-ink-2">История пока пуста.</p> : null}
+      {error && <p className="text-sm text-danger" role="alert">{error}</p>}
+      {cursor && <Button className="mt-3" variant="secondary" size="sm" loading={loading}
+        onClick={() => { void load(cursor); }}>Показать ещё</Button>}
+      {loading && !items.length && <p className="text-ink-3">Загружаем историю…</p>}
+    </Card>
   );
 }
 

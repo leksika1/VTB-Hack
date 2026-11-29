@@ -60,6 +60,7 @@ export async function handleLocalDemo(method: DemoMethod, rawPath: string, rawBo
 
   if (method === 'GET' && path === '/state') result = getState(state);
   else if (method === 'GET' && path === '/family') result = familyOut(state);
+  else if (method === 'GET' && path === '/family/audit') result = auditPage(state, url);
   else if (method === 'POST' && path === '/family/leave') result = undefined;
   else if (method === 'POST' && path === '/family/switch-user') {
     const userId = stringValue(body.userId);
@@ -83,6 +84,8 @@ export async function handleLocalDemo(method: DemoMethod, rawPath: string, rawBo
     removeMember(state, decodeSegment(path.split('/')[3]));
     result = undefined;
   } else if (method === 'GET' && path === '/me') result = getMe(state);
+  else if (method === 'GET' && path === '/me/export') result = exportMe(state);
+  else if (method === 'DELETE' && path === '/me') result = undefined;
   else if (method === 'DELETE' && path === '/me/oidc') fail('ВТБ ID нельзя привязать к демо-семье', undefined, 403);
   else if (method === 'GET' && path === '/auth/oidc/config') result = { enabled: false, providerName: 'ВТБ ID' };
   else if (method === 'GET' && path === '/me/preferences') result = preferencesOut(state);
@@ -157,6 +160,9 @@ export async function handleLocalDemo(method: DemoMethod, rawPath: string, rawBo
     fail('Недоступно в демо', undefined, 400);
   }
 
+  if ((method !== 'GET' || path === '/me/export') && path !== '/me') {
+    recordDemoAudit(state, method, path, result);
+  }
   if (method !== 'GET') saveDemoState(state);
   else saveDemoState(state); // сохраняет сгенерированное при старте напоминание
   return result;
@@ -188,7 +194,72 @@ function getMe(state: DemoState) {
     debtReminderThreshold: rubles(preferences.debtReminderThresholdKop),
     defaultSplit: preferences.defaultSplit,
     calendarEnabled: preferences.calendarEnabled,
+    pdConsentAt: Date.now() - 30 * 86_400_000,
+    pdConsentVersion: '2026-11-29',
   };
+}
+
+function auditPage(state: DemoState, url: URL) {
+  const limit = Math.min(Math.max(Number(url.searchParams.get('limit') ?? 20), 1), 100);
+  const offset = Number(url.searchParams.get('cursor') ?? 0);
+  const items = [...state.auditEvents].sort((a, b) => b.createdAt - a.createdAt).slice(offset, offset + limit);
+  return { items, nextCursor: offset + limit < state.auditEvents.length ? String(offset + limit) : null };
+}
+
+function exportMe(state: DemoState) {
+  const member = state.members.find((item) => item.id === state.currentUserId);
+  return {
+    exportedAt: Date.now(),
+    profile: {
+      ...member,
+      pdConsentAt: Date.now() - 30 * 86_400_000,
+      pdConsentVersion: '2026-11-29',
+    },
+    family: { name: state.familyName },
+    preferences: state.preferences[state.currentUserId],
+    expenses: state.expenses.filter((item) => item.authorId === state.currentUserId
+      || item.paidBy === state.currentUserId || item.splitMembers?.includes(state.currentUserId)),
+    paymentsCreated: state.payments.filter((item) => item.authorId === state.currentUserId)
+      .map(({ paymentDetails: _details, providerIdentifier: _identifier, ...item }) => item),
+    accountContributions: state.accountContributions.filter((item) => item.memberId === state.currentUserId),
+    goalContributions: state.goalContributions.filter((item) => item.memberId === state.currentUserId),
+    notifications: state.notifications.filter((item) => item.memberId === state.currentUserId),
+    statementImports: state.imports.filter((item) => item.createdBy === state.currentUserId),
+  };
+}
+
+function recordDemoAudit(state: DemoState, method: DemoMethod, path: string, result: unknown) {
+  const actor = state.members.find((item) => item.id === state.currentUserId);
+  if (!actor || path.startsWith('/notifications') || path === '/family/switch-user') return;
+  let action = 'family.update';
+  let summary = 'Обновлены данные семьи';
+  const entity = isRecord(result) ? result : {};
+  if (path.startsWith('/expenses')) {
+    action = `expense.${method === 'POST' ? 'create' : method === 'PUT' ? 'update' : 'delete'}`;
+    summary = method === 'DELETE' ? 'Удалена покупка' : `${method === 'POST' ? 'Покупка' : 'Изменена покупка'} «${String(entity.title ?? '')}»`;
+  } else if (path.startsWith('/payments')) {
+    action = path.endsWith('/pay') || path.endsWith('/paid') ? 'payment.pay' : `payment.${method === 'POST' ? 'create' : method === 'PUT' ? 'update' : 'delete'}`;
+    summary = action === 'payment.pay' ? 'Оплачен обязательный платёж' : 'Изменён обязательный платёж';
+  } else if (path.startsWith('/budgets/')) {
+    action = 'budget.update'; summary = 'Обновлён месячный бюджет';
+  } else if (path === '/account/contributions') {
+    action = 'contribution.create'; summary = 'Пополнен общий счёт';
+  } else if (path.startsWith('/goals')) {
+    action = 'goal.update'; summary = 'Изменена семейная цель';
+  } else if (path.endsWith('/confirm')) {
+    action = 'import.confirm'; summary = 'Подтверждён импорт выписки';
+  } else if (path.includes('/approve')) {
+    action = 'member.approve'; summary = 'Подтверждён новый участник';
+  } else if (path.includes('/reject')) {
+    action = 'member.reject'; summary = 'Отклонена заявка участника';
+  } else if (path === '/me/export') {
+    action = 'me.export'; summary = 'Участник выгрузил свои данные';
+  }
+  state.auditEvents.push({
+    id: nextId(state, 'audit'), action, actorId: actor.id, actorName: actor.name,
+    entityType: null, entityId: typeof entity.id === 'string' ? entity.id : null,
+    summary, requestId: null, createdAt: Date.now(),
+  });
 }
 
 function preferencesOut(state: DemoState) {

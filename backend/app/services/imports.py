@@ -8,7 +8,7 @@ from sqlalchemy import func, select
 from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from .. import clock
+from .. import audit, clock
 from ..bank import CardStatementProvider
 from ..config import get_settings
 from ..errors import Conflict, NotFound, ValidationFailed
@@ -209,6 +209,8 @@ async def confirm(db: AsyncSession, member: Member, import_id: str, body: Import
     batch.imported = len(to_import)
     await db.flush()
     await notifications.debt_reminders(db, member.family_id)
+    audit.record(db, member, "import.confirm", entity_type="statement_import", entity_id=batch.id,
+                 summary=f"Подтверждён импорт выписки: {batch.imported} операций")
     return batch
 
 

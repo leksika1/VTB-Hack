@@ -1,6 +1,6 @@
 import { useEffect, useState, type ClipboardEvent, type FormEvent } from 'react';
 import { ArrowLeft, Bank, Play } from '../components/ui/icons';
-import { NotificationItem, NotificationItemButtonPanel, NotificationItemContent, T } from '@admiral-ds/react-ui';
+import { CheckboxField, NotificationItem, NotificationItemButtonPanel, NotificationItemContent, T } from '@admiral-ds/react-ui';
 import type { InvitePreview } from '../types';
 import {
   clearLinkToken,
@@ -197,12 +197,13 @@ function CreateForm() {
   const [familyName, setFamilyName] = useState('');
   const [userName, setUserName] = useState('');
   const [submitted, setSubmitted] = useState(false);
+  const [pdConsent, setPdConsent] = useState(false);
 
   const onSubmit = async (e: FormEvent) => {
     e.preventDefault();
     setSubmitted(true);
-    if (!familyName.trim() || !userName.trim()) return;
-    const res = await create.run(familyName, userName, requestId);
+    if (!familyName.trim() || !userName.trim() || !pdConsent) return;
+    const res = await create.run(familyName, userName, pdConsent, requestId);
     if (res.ok) addToast(`Семья «${res.value.name}» создана. Пригласите партнёра на вкладке «Семья».`);
   };
 
@@ -226,6 +227,8 @@ function CreateForm() {
         autoComplete="given-name"
         error={submitted && !userName.trim() ? 'Укажите имя — его увидят участники' : create.errorField === 'userName' ? create.error : null}
       />
+      <ConsentField checked={pdConsent} onChange={setPdConsent}
+        error={submitted && !pdConsent ? 'Подтвердите согласие, чтобы продолжить' : create.errorField === 'pdConsent' ? create.error : null} />
       {create.error && !create.errorField && <FormError>{create.error}</FormError>}
       <Button type="submit" fullWidth size="lg" loading={create.pending}>
         Создать семью
@@ -249,13 +252,14 @@ function JoinForm({
   const [code, setCode] = useState(invite ?? '');
   const [userName, setUserName] = useState('');
   const [submitted, setSubmitted] = useState(false);
+  const [pdConsent, setPdConsent] = useState(false);
   const preview = useInvitePreview(invite);
 
   const onSubmit = async (e: FormEvent) => {
     e.preventDefault();
     setSubmitted(true);
-    if (!code.trim() || !userName.trim()) return;
-    const res = await join.run(code, userName, requestId);
+    if (!code.trim() || !userName.trim() || !pdConsent) return;
+    const res = await join.run(code, userName, pdConsent, requestId);
     if (!res.ok) return;
     clearInviteFromUrl();
     // An invite link never equals family.inviteCode, so App cannot infer the join source on its own.
@@ -323,7 +327,10 @@ function JoinForm({
         autoComplete="given-name"
         error={submitted && !userName.trim() ? 'Укажите имя — его увидят участники' : join.errorField === 'userName' ? join.error : null}
       />
-      {join.error && join.errorField !== 'code' && join.errorField !== 'userName' && <FormError>{join.error}</FormError>}
+      <ConsentField checked={pdConsent} onChange={setPdConsent}
+        error={submitted && !pdConsent ? 'Подтвердите согласие, чтобы продолжить' : join.errorField === 'pdConsent' ? join.error : null} />
+      {join.error && join.errorField !== 'code' && join.errorField !== 'userName'
+        && join.errorField !== 'pdConsent' && <FormError>{join.error}</FormError>}
       {invite && join.errorField === 'code' && <FormError>{join.error}</FormError>}
       <Button type="submit" fullWidth size="lg" loading={join.pending}>
         Присоединиться
@@ -334,6 +341,24 @@ function JoinForm({
         </Button>
       )}
     </form>
+  );
+}
+
+function ConsentField({ checked, onChange, error }: {
+  checked: boolean;
+  onChange: (value: boolean) => void;
+  error?: string | null;
+}) {
+  return (
+    <div>
+      <CheckboxField checked={checked} onChange={(event) => onChange(event.currentTarget.checked)}>
+        Я согласен(на) с обработкой персональных данных в соответствии с{' '}
+        <a className="text-brand underline underline-offset-2" href="/privacy" target="_blank" rel="noreferrer">
+          политикой обработки персональных данных
+        </a>
+      </CheckboxField>
+      {error && <p className="mt-1 text-[13px] text-danger" role="alert">{error}</p>}
+    </div>
   );
 }
 

@@ -8,9 +8,10 @@ import logging
 
 from sqlalchemy import delete
 
-from . import db
+from . import db, metrics
 from .config import get_settings
-from .models import IdempotencyRecord, InviteLink, MemberSession, Notification, StatementImport, now_ms
+from .models import (AuditEvent, EmailOutbox, IdempotencyRecord, InviteLink, MemberSession,
+                     Notification, StatementImport, now_ms)
 
 log = logging.getLogger("app.maintenance")
 
@@ -37,12 +38,20 @@ async def cleanup_once(session_factory=None) -> dict[str, int]:
                     Notification.created_at < now - settings.notification_ttl_days * 24 * HOUR_MS
                 )
             )).rowcount,
+            "email_outbox": (await session.execute(
+                delete(EmailOutbox).where(
+                    EmailOutbox.created_at < now - settings.notification_ttl_days * 24 * HOUR_MS
+                )
+            )).rowcount,
             "stale_imports": (await session.execute(
                 delete(StatementImport).where(
                     StatementImport.status == "pending", StatementImport.created_at < now - 7 * 24 * HOUR_MS
                 )
             )).rowcount,
             "invite_links": (await session.execute(delete(InviteLink).where(InviteLink.expires_at < now))).rowcount,
+            "audit_events": (await session.execute(delete(AuditEvent).where(
+                AuditEvent.created_at < now - settings.audit_ttl_days * 24 * HOUR_MS
+            ))).rowcount,
         }
         await session.commit()
     return removed
@@ -88,6 +97,7 @@ async def send_emails_periodically(interval: int) -> None:
             raise
         except Exception:
             log.exception("email sending failed")
+            await metrics.background_error("email_sender")
         await asyncio.sleep(interval)
 
 
@@ -104,4 +114,5 @@ async def run_periodically(interval: int) -> None:
             raise
         except Exception:
             log.exception("cleanup failed")
+            await metrics.background_error("maintenance")
         await asyncio.sleep(interval)

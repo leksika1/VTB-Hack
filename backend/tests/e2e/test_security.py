@@ -94,14 +94,17 @@ def test_rate_limit_on_invite_codes(new_client):
     responses = until_limited(lambda i: attacker.get(f"/api/invites/AA{i:04d}"), get_settings().rate_limit_invite)
     assert {r.status_code for r in responses[:-1]} <= {404, 422}
     assert_error(responses[-1], 429, "rate_limited")
-    assert_error(attacker.post("/api/invites/AAAA99/join", json={"userName": "x"}), 429, "rate_limited")
+    assert_error(attacker.post("/api/invites/AAAA99/join", json={"userName": "x", "pdConsent": True}),
+                 429, "rate_limited")
     # Другой IP не страдает
     assert new_client().get("/api/invites/AAAA99").status_code == 404
 
 
 def test_rate_limit_on_signup(new_client):
     client = new_client()
-    responses = until_limited(lambda i: client.post("/api/families", json={"familyName": f"Ф{i}", "userName": "А"}),
+    responses = until_limited(lambda i: client.post("/api/families", json={
+        "familyName": f"Ф{i}", "userName": "А", "pdConsent": True,
+    }),
                               get_settings().rate_limit_signup)
     assert {r.status_code for r in responses[:-1]} == {201}
     assert_error(responses[-1], 429, "rate_limited")

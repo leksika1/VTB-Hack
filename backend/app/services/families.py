@@ -4,6 +4,7 @@ import hashlib
 from sqlalchemy import delete, func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from .. import audit
 from ..errors import Conflict, NotFound, ValidationFailed
 from ..models import Family, InviteLink, Member, MemberSession, now_ms
 from ..schemas import CreateFamilyIn, FamilyOut, InviteLinkOut, InvitePreviewOut, JoinFamilyIn, SessionOut
@@ -11,6 +12,8 @@ from ..security import MEMBER_COLORS, hash_token, new_invite_code, new_invite_li
 from ..validation import clean_name, normalize_invite_code
 from . import idempotency, notifications
 from .me import clear_email
+
+POLICY_VERSION = "2026-11-29"
 
 MAX_MEMBERS = 10
 INVITE_LINK_CODE_LENGTH = 16
@@ -28,8 +31,10 @@ async def load_family(db: AsyncSession, family_id: str) -> Family:
 async def issue_session(db: AsyncSession, member_id: str, *, reveal_login_id: bool = False) -> SessionOut:
     token = new_token()
     db.add(MemberSession(token_hash=hash_token(token), member_id=member_id))
-    await db.commit()
     member = await db.get(Member, member_id)
+    audit.record(db, member, "session.login", entity_type="member", entity_id=member_id,
+                 summary="Выполнен вход в приложение")
+    await db.commit()
     family = await load_family(db, member.family_id)
     return SessionOut(token=token, current_user_id=member_id, family=FamilyOut.of(family, member),
                       login_id=member.login_id if reveal_login_id else None)
@@ -69,13 +74,16 @@ def _next_color(total_ever: int) -> str:
 
 
 async def create_family(db: AsyncSession, body: CreateFamilyIn, idem_key: str | None, client_ip: str) -> SessionOut:
+    if body.pd_consent is not True:
+        raise ValidationFailed("Для продолжения подтвердите согласие на обработку персональных данных", "pdConsent")
     family_name = clean_name(body.family_name, "familyName", "Укажите название семьи", max_len=80)
     user_name = clean_name(body.user_name, "userName", "Укажите ваше имя")
 
     async def action() -> dict:
         family = Family(name=family_name, invite_code=await unique_invite_code(db))
         member = Member(family=family, name=user_name, color=MEMBER_COLORS[0], role="member",
-                        oidc_sub=await _link_sub(db, body.oidc_link_token))
+                        oidc_sub=await _link_sub(db, body.oidc_link_token),
+                        pd_consent_at=now_ms(), pd_consent_version=POLICY_VERSION)
         db.add_all([family, member])
         await db.flush()
         family.owner_id = member.id
@@ -83,7 +91,7 @@ async def create_family(db: AsyncSession, body: CreateFamilyIn, idem_key: str | 
         await db.flush()
         return {"memberId": member.id}
 
-    fp = idempotency.fingerprint("create_family", family_name, user_name)
+    fp = idempotency.fingerprint("create_family", family_name, user_name, POLICY_VERSION)
     result = await idempotency.run(db, anon_scope(client_ip), idem_key, fp, action)
     return await issue_session(db, result["memberId"], reveal_login_id=True)
 
@@ -112,6 +120,8 @@ async def invite_preview(db: AsyncSession, code: str) -> InvitePreviewOut:
 
 async def join_family(db: AsyncSession, code: str, body: JoinFamilyIn, idem_key: str | None,
                       client_ip: str) -> SessionOut:
+    if body.pd_consent is not True:
+        raise ValidationFailed("Для продолжения подтвердите согласие на обработку персональных данных", "pdConsent")
     user_name = clean_name(body.user_name, "userName", "Укажите ваше имя")
     normalized = normalize_invite_code(code)
 
@@ -121,7 +131,8 @@ async def join_family(db: AsyncSession, code: str, body: JoinFamilyIn, idem_key:
             raise Conflict(f"В семье уже {MAX_MEMBERS} участников")
         total_ever = await db.scalar(select(func.count()).where(Member.family_id == family.id))
         member = Member(family_id=family.id, name=user_name, color=_next_color(total_ever), role="member",
-                        status="pending", oidc_sub=await _link_sub(db, body.oidc_link_token))
+                        status="pending", oidc_sub=await _link_sub(db, body.oidc_link_token),
+                        pd_consent_at=now_ms(), pd_consent_version=POLICY_VERSION)
         await _assign_login_id(db, member)
         db.add(member)
         await db.flush()
@@ -136,7 +147,7 @@ async def join_family(db: AsyncSession, code: str, body: JoinFamilyIn, idem_key:
                 dedupe_key=f"member_join_request:{member.id}")
         return {"memberId": member.id}
 
-    fp = idempotency.fingerprint("join_family", normalized, user_name)
+    fp = idempotency.fingerprint("join_family", normalized, user_name, POLICY_VERSION)
     result = await idempotency.run(db, anon_scope(client_ip), idem_key, fp, action)
     return await issue_session(db, result["memberId"], reveal_login_id=True)
 
@@ -200,6 +211,8 @@ async def approve_member(db: AsyncSession, actor: Member, member_id: str) -> Fam
                                "member_joined", f"{target.name} теперь в семье",
                                "Новый участник подтверждён владельцем", {"memberId": target.id},
                                dedupe_key=f"member_joined:{target.id}")
+    audit.record(db, actor, "member.approve", entity_type="member", entity_id=target.id,
+                 summary=f"Подтверждён участник «{target.name}»")
     await db.commit()
     return FamilyOut.of(await load_family(db, actor.family_id), actor)
 
@@ -211,6 +224,8 @@ async def _revoke_links_of(db: AsyncSession, member: Member) -> None:
 async def _deactivate(db: AsyncSession, member: Member) -> None:
     member.left_at = now_ms()
     clear_email(member)
+    # После выхода идентификаторы больше не нужны: финансовые записи ссылаются на обезличиваемый id.
+    member.login_id = member.login_id_hash = member.oidc_sub = None
     await _revoke_links_of(db, member)
     await db.execute(delete(MemberSession).where(MemberSession.member_id == member.id))
 
@@ -223,6 +238,8 @@ async def reject_member(db: AsyncSession, actor: Member, member_id: str) -> None
     # Сессию сохраняем в изолированном состоянии: заявитель должен увидеть решение, но семейные данные закрыты.
     target.status = "rejected"
     await _revoke_links_of(db, target)
+    audit.record(db, actor, "member.reject", entity_type="member", entity_id=target.id,
+                 summary=f"Отклонена заявка «{target.name}»")
     await db.commit()
 
 
@@ -232,7 +249,10 @@ async def remove_member(db: AsyncSession, actor: Member, member_id: str) -> None
     family, target = await _target(db, actor, member_id)
     if target.id == family.owner_id:
         raise Conflict("Владельца семьи нельзя исключить")
+    target_name = target.name
     await _deactivate(db, target)
+    audit.record(db, actor, "member.remove", entity_type="member", entity_id=target.id,
+                 summary=f"Исключён участник «{target_name}»")
     await db.commit()
 
 
@@ -246,6 +266,8 @@ async def transfer_ownership(db: AsyncSession, actor: Member, member_id: str) ->
         f"{actor.name} передал(а) вам управление семьёй «{family.name}»", {"memberId": target.id},
         dedupe_key=f"ownership_transferred:{family.id}:{target.id}:{now_ms()}",
     )
+    audit.record(db, actor, "owner.transfer", entity_type="member", entity_id=target.id,
+                 summary=f"Владение передано участнику «{target.name}»")
     await db.commit()
     return FamilyOut.of(await load_family(db, family.id), actor)
 
@@ -254,9 +276,13 @@ async def leave_family(db: AsyncSession, member: Member) -> None:
     family = await load_family(db, member.family_id)
     if not member.active:
         await _deactivate(db, member)
+        audit.record(db, member, "member.leave", entity_type="member", entity_id=member.id,
+                     summary="Участник вышел из семьи")
         await db.commit()
         return
     if family.owner_id == member.id:
         raise Conflict("Владелец не может выйти, пока не передаст владение семьёй")
     await _deactivate(db, member)
+    audit.record(db, member, "member.leave", entity_type="member", entity_id=member.id,
+                 summary="Участник вышел из семьи")
     await db.commit()

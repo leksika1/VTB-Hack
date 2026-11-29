@@ -13,6 +13,7 @@ import logging
 import time
 from collections import defaultdict
 
+from . import metrics
 from .infra import get_redis
 
 log = logging.getLogger("app.realtime")
@@ -111,6 +112,7 @@ async def _listen() -> None:
             raise
         except Exception:
             log.exception("redis listener failed, reconnecting")
+            await metrics.background_error("realtime_listener")
             await asyncio.sleep(1)
 
 

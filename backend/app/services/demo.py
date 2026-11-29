@@ -37,13 +37,17 @@ async def build_sample_family(db: AsyncSession, *, name: str, is_demo: bool,
     if family_id:
         family.id = family_id
     petya = Member(family=family, name="Петя", color=MEMBER_COLORS[0], role="member",
-                   joined_at=now - 1000 * HOUR_MS, oidc_sub=subs.get("Петя"))
+                   joined_at=now - 1000 * HOUR_MS, oidc_sub=subs.get("Петя"),
+                   pd_consent_at=now - 1000 * HOUR_MS, pd_consent_version=families.POLICY_VERSION)
     masha = Member(family=family, name="Маша", color=MEMBER_COLORS[1], role="member",
-                   joined_at=now - 999 * HOUR_MS, oidc_sub=subs.get("Маша"))
+                   joined_at=now - 999 * HOUR_MS, oidc_sub=subs.get("Маша"),
+                   pd_consent_at=now - 999 * HOUR_MS, pd_consent_version=families.POLICY_VERSION)
     nina = Member(family=family, name="Нина", color=MEMBER_COLORS[2], role="member",
-                  joined_at=now - 998 * HOUR_MS, oidc_sub=subs.get("Нина") or subs.get("Соня"))
+                  joined_at=now - 998 * HOUR_MS, oidc_sub=subs.get("Нина") or subs.get("Соня"),
+                  pd_consent_at=now - 998 * HOUR_MS, pd_consent_version=families.POLICY_VERSION)
     pending = Member(family=family, name="Даша", color=MEMBER_COLORS[3], role="member", status="pending",
-                     joined_at=now - 2 * HOUR_MS)
+                     joined_at=now - 2 * HOUR_MS, pd_consent_at=now - 2 * HOUR_MS,
+                     pd_consent_version=families.POLICY_VERSION)
     db.add_all([family, petya, masha, nina, pending])
     await db.flush()
     family.owner_id = petya.id

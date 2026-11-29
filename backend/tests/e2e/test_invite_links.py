@@ -59,5 +59,6 @@ def test_expired_link(api, new_client, needs_db):
     owner = create_family(api)
     link = new_link(owner)
     run_sql(needs_db, "UPDATE invite_links SET expires_at = $1 WHERE id = $2", ago(1), link["id"])
-    assert_error(new_client().post(f"/api/invites/{link['code']}/join", json={"userName": "Поздно"}), 404)
+    assert_error(new_client().post(f"/api/invites/{link['code']}/join",
+                                   json={"userName": "Поздно", "pdConsent": True}), 404)
     assert run_cleanup(needs_db)["invite_links"] >= 1

@@ -95,7 +95,7 @@ def test_rotate_invite_code(api, new_client):
     finally:
         stream.close()
     assert_error(new_client().get(f"/api/invites/{old}"), 404)
-    assert_error(new_client().post(f"/api/invites/{old}/join", json={"userName": "Чужой"}), 404)
+    assert_error(new_client().post(f"/api/invites/{old}/join", json={"userName": "Чужой", "pdConsent": True}), 404)
     assert new_client().get(f"/api/invites/{new}").json()["membersCount"] == 2
     assert boris.get("/api/state").status_code == 200  # участники остаются
 
@@ -116,7 +116,7 @@ def test_records_per_family_are_capped(api, needs_db):
 
 def test_anonymous_idempotency_key_is_bound_to_client_ip(new_client):
     """Чужой ключ с другого адреса не выдаёт сессию в чужой семье — создаётся новая семья."""
-    body = {"familyName": "Ключевые", "userName": "Анна"}
+    body = {"familyName": "Ключевые", "userName": "Анна", "pdConsent": True}
     k = "k" * 32
     first = new_client().post("/api/families", json=body, headers={"Idempotency-Key": k}).json()
     attacker = new_client().post("/api/families", json=body, headers={"Idempotency-Key": k}).json()

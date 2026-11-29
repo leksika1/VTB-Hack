@@ -49,6 +49,13 @@ class Settings(BaseSettings):
 
     # Уведомления и письма (docs/FEATURES.md §9)
     notification_ttl_days: int = 90
+    # Журнал действий хранится отдельно от технического access-log.
+    audit_ttl_days: int = 365
+    # AES-256-GCM: base64 от 32 байт; старые ключи чтения перечисляются через запятую.
+    data_encryption_key: str = ""
+    data_encryption_old_keys: str = ""
+    # Если пусто, /api/metrics не зарегистрирован как доступный endpoint (возвращает 404).
+    metrics_token: str = ""
     # outbox — письма только складываются в email_outbox (разработка, тесты); smtp — отправляются
     email_backend: str = "outbox"
     smtp_host: str = ""
@@ -116,6 +123,7 @@ def validate_startup(settings: Settings, logger: logging.Logger) -> None:
         "MAX_RECORDS_PER_FAMILY": settings.max_records_per_family,
         "EVENTS_HEARTBEAT_SECONDS": settings.events_heartbeat_seconds,
         "NOTIFICATION_TTL_DAYS": settings.notification_ttl_days,
+        "AUDIT_TTL_DAYS": settings.audit_ttl_days,
         "EMAIL_SEND_INTERVAL_SECONDS": settings.email_send_interval_seconds,
     }
     invalid = [name for name, value in positive.items() if value <= 0]
@@ -123,6 +131,16 @@ def validate_startup(settings: Settings, logger: logging.Logger) -> None:
         invalid.append("MAINTENANCE_INTERVAL_SECONDS")
     if invalid:
         raise RuntimeError("Параметры должны быть положительными: " + ", ".join(sorted(invalid)))
+
+    # Проверяем ключи до запуска приложения, а не при первой записи реквизитов.
+    from .encryption import _decode_key
+    if settings.data_encryption_key:
+        _decode_key(settings.data_encryption_key, "DATA_ENCRYPTION_KEY")
+    else:
+        logger.critical("DATA_ENCRYPTION_KEY не задан: используется постоянный тестовый ключ — только для dev/test")
+    for old_key in settings.data_encryption_old_keys.split(","):
+        if old_key.strip():
+            _decode_key(old_key.strip(), "DATA_ENCRYPTION_OLD_KEYS")
 
     for origin in settings.cors_origin_list:
         parsed = urlsplit(origin)

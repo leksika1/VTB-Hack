@@ -41,6 +41,7 @@ export function getDemoState(): DemoState {
       defaultSplit: 'ask' as const,
       calendarEnabled: true,
     }]));
+    stored.auditEvents ??= [];
     memoryState = stored;
     return stored;
   }

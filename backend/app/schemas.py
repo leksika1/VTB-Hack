@@ -22,11 +22,13 @@ class CreateFamilyIn(Schema):
     family_name: str = Field(max_length=200)
     user_name: str = Field(max_length=200)
     oidc_link_token: str | None = Field(default=None, max_length=100)  # §11: привязать ВТБ ID к новому участнику
+    pd_consent: bool
 
 
 class JoinFamilyIn(Schema):
     user_name: str = Field(max_length=200)
     oidc_link_token: str | None = Field(default=None, max_length=100)
+    pd_consent: bool
 
 
 class LoginIdIn(Schema):
@@ -676,6 +678,32 @@ class MeOut(Schema):
     debt_reminder_threshold: float
     default_split: str
     calendar_enabled: bool
+    pd_consent_at: int | None
+    pd_consent_version: str | None
+
+
+class AuditEventOut(Schema):
+    id: str
+    action: str
+    actor_id: str | None
+    actor_name: str
+    entity_type: str | None
+    entity_id: str | None
+    summary: str
+    request_id: str | None
+    created_at: int
+
+    @classmethod
+    def of(cls, event: models.AuditEvent) -> "AuditEventOut":
+        return cls(id=event.id, action=event.action, actor_id=event.actor_id,
+                   actor_name=event.actor.name if event.actor else "Система",
+                   entity_type=event.entity_type, entity_id=event.entity_id,
+                   summary=event.summary, request_id=event.request_id, created_at=event.created_at)
+
+
+class AuditPageOut(Schema):
+    items: list[AuditEventOut]
+    next_cursor: str | None
 
 
 class PreferencesOut(Schema):

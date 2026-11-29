@@ -16,7 +16,7 @@ from sqlalchemy import func, select, update
 from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from .. import clock
+from .. import clock, metrics
 from ..config import get_settings
 from ..domain.budget import compute_month_summary
 from ..models import Budget, EmailOutbox, Member, Notification, Payment, new_id, now_ms
@@ -180,6 +180,7 @@ async def send_pending(db: AsyncSession, limit: int = 20) -> int:
         except Exception as exc:  # повтор на следующем проходе
             row.last_error = _clip(type(exc).__name__ + ": " + str(exc), 300)
             log.warning("email send failed", extra={"extra_fields": {"outbox_id": row.id}})
+            await metrics.background_error("email_sender")
     await db.commit()
     return sent
 

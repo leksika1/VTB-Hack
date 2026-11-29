@@ -1,12 +1,12 @@
 import { useEffect, useRef, useState } from 'react';
 import { RadioButton, T } from '@admiral-ds/react-ui';
 import type { Me } from '../../types';
-import { errorMessage, getMe, getOidcConfig, leaveFamily, startOidc, switchDemoUser, unlinkOidc, type OidcConfig } from '../../api/client';
+import { deleteMyData, downloadMyData, errorMessage, getMe, getOidcConfig, leaveFamily, startOidc, switchDemoUser, unlinkOidc, type OidcConfig } from '../../api/client';
 import { useAsyncAction } from '../../hooks/useAsyncAction';
 import { useFamilyStore } from '../../store/familyStore';
 import { useUIStore, type Theme } from '../../store/uiStore';
 import { switchTheme } from '../../utils/theme';
-import { Bank, LogOut, Verified } from '../ui/icons';
+import { Bank, DeleteIcon, Download, LogOut, Verified } from '../ui/icons';
 import { Card, SectionHeader } from '../ui/Card';
 import { Badge } from '../ui/Misc';
 import { Button } from '../ui/Button';
@@ -22,9 +22,41 @@ export function ProfileSettings({ focusSection = 'settings' }: { focusSection?: 
       {!demo && <VtbIdCard />}
       <AccessCard focus={focusSection === 'access'} />
       <AppearanceCard />
+      <DataRightsCard />
       {demo && <DemoCard />}
       <LeaveCard />
     </div>
+  );
+}
+
+function DataRightsCard() {
+  const family = useFamilyStore((s) => s.family);
+  const addToast = useUIStore((s) => s.addToast);
+  const download = useAsyncAction(downloadMyData);
+  const remove = useAsyncAction(deleteMyData);
+  const [confirm, setConfirm] = useState(false);
+  return (
+    <Card className="p-5">
+      <SectionHeader title="Мои персональные данные" subtitle="Выгрузка, отзыв согласия и удаление" />
+      <p className="text-ink-2">
+        Выгрузка содержит ваш профиль, настройки и связанные с вами операции. Отзыв согласия выполняется удалением данных.
+      </p>
+      <div className="mt-4 flex flex-wrap gap-2">
+        <Button variant="secondary" icon={<Download size={16} />} loading={download.pending} onClick={async () => {
+          const result = await download.run();
+          if (result.ok) addToast('Выгрузка подготовлена', 'info');
+        }}>Скачать мои данные</Button>
+        <Button variant="ghost" icon={<DeleteIcon size={16} />} onClick={() => setConfirm(true)}>Удалить мои данные</Button>
+      </div>
+      {download.error && <p className="mt-2 text-sm text-danger" role="alert">{download.error}</p>}
+      <Presence show={confirm}>
+        <ConfirmDialog title="Удалить мои данные?" confirmLabel="Удалить данные" pending={remove.pending}
+          error={remove.error} onCancel={() => setConfirm(false)} onConfirm={async () => { await remove.run(); }}>
+          <p>Согласие будет отозвано, вход и личные данные удалены. Записи общего бюджета останутся обезличенными.</p>
+          {family?.isOwner && !family.isDemo && <p>Вы владелец семьи: если в ней есть другие участники, сначала передайте владение. Если вы единственный участник, семья будет удалена целиком.</p>}
+        </ConfirmDialog>
+      </Presence>
+    </Card>
   );
 }
 
