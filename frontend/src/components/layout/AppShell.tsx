@@ -59,7 +59,7 @@ export function AppShell({ children }: { children: ReactNode }) {
         <div className="app-header-inner mx-auto flex max-w-[1200px] items-center gap-3">
           {mobile && user ? (
             <div className="mobile-greeting flex min-w-0 flex-1 items-center gap-2.5">
-              <ProfileDropdown user={user} mobile avatarOnly />
+              <ProfileDropdown key={profilePage ? 'profile-page' : 'section-page'} user={user} mobile avatarOnly />
               <button type="button" onClick={() => setTab('family')} aria-label="Открыть раздел «Семья»"
                 className="mobile-greeting-copy min-w-0 rounded-xl text-left">
                 <span className="block truncate text-[15px] font-semibold text-ink">Привет, {user.name}</span>
