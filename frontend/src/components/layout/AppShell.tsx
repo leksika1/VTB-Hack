@@ -1,6 +1,6 @@
 import { useEffect, type KeyboardEvent, type ReactNode } from 'react';
 import { T } from '@admiral-ds/react-ui';
-import { Dashboard, Receipt, BarChart, Users, Calendar, ArrowLeft, Bell } from '../ui/icons';
+import { Dashboard, Receipt, BarChart, Users, Calendar, ArrowLeft, Bell, Settings } from '../ui/icons';
 import { ProfileDropdown } from './ProfileDropdown';
 import type { Tab } from '../../types';
 import { useUIStore } from '../../store/uiStore';
@@ -101,6 +101,13 @@ export function AppShell({ children }: { children: ReactNode }) {
                   </span>
                 )}
               </span>
+            )}
+            {user && mobile && (
+              <IconButton label="Настройки" className="mobile-settings-button !size-11 !rounded-full"
+                aria-current={profilePage ? 'page' : undefined}
+                onClick={() => setProfileOpen(true, 'settings')}>
+                <Settings size={20} />
+              </IconButton>
             )}
             {user && !mobile && <ProfileDropdown user={user} mobile={false} />}
           </div>

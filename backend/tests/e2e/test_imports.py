@@ -1,5 +1,6 @@
 """Импорт банковской выписки (docs/FEATURES.md §10)."""
 from .helpers import MONTH, TODAY, assert_error, create_family, join, key
+from tests.conftest import run_sql
 
 STATEMENT = (
     "Дата;Сумма;Описание;MCC\n"
@@ -122,3 +123,31 @@ def test_card_import_is_private_deterministic_and_counts_as_personal_payment(api
     after_confirm = anna.post("/api/imports/card", {"month": MONTH}, idem=key()).json()
     assert after_confirm["id"] == batch["id"]
     assert all(row["expenseId"] for row in after_confirm["rows"])
+
+
+def test_import_suggestion_can_be_dismissed_and_stays_hidden(api, new_client):
+    anna = create_family(api)
+    boris = join(new_client(), anna)
+    batch = upload(anna, f"Дата;Сумма;Описание;MCC\n{TODAY};-1200;Семейная покупка;5411\n")
+    row = batch["rows"][0]
+    path = f"/api/imports/{batch['id']}/lines/{row['id']}/dismiss"
+    assert_error(boris.post(path), 404)
+    hidden = anna.post(path)
+    assert hidden.status_code == 200, hidden.text
+    assert all(item["id"] != row["id"] for item in hidden.json()["rows"])
+    assert anna.post(f"/api/imports/{batch['id']}/confirm", {}).status_code == 200
+
+    again = upload(anna, f"Дата;Сумма;Описание;MCC\n{TODAY};-1200;Семейная покупка;5411\n")
+    assert again["rows"] == []
+
+
+def test_card_suggestion_auto_hides_after_three_days(api, needs_db):
+    anna = create_family(api)
+    batch = anna.post("/api/imports/card", {"month": MONTH}, idem=key()).json()
+    row = next(item for item in batch["rows"] if not item["duplicate"] and not item["error"])
+    run_sql(needs_db, "UPDATE import_rows SET view_count=2, last_viewed_on=DATE '2000-01-01' WHERE id=$1", row["id"])
+
+    repeated = anna.post("/api/imports/card", {"month": MONTH}, idem=key())
+    assert repeated.status_code == 201, repeated.text
+    assert all(item["id"] != row["id"] for item in repeated.json()["rows"])
+    assert run_sql(needs_db, "SELECT view_count FROM import_rows WHERE id=$1 AND dismissed IS TRUE", row["id"]) == 3

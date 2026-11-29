@@ -76,19 +76,24 @@ async def build_sample_family(db: AsyncSession, *, name: str, is_demo: bool,
                 provider_category="internet", provider_name="Домашняя сеть", provider_identifier="D-77881"),
         Payment(family_id=family.id, title="Детский сад", amount_kop=_kop(7_500), category="kids", due_date=day(6),
                 author_id=nina.id, account_mode="shared_split", source="shared", split_mode="equal",
-                split_members=members, payment_method="manual", payment_details={
+                split_members=members, payment_method="online", payment_details={
                     "recipient": "Детский сад № 14", "method": "uin", "uin": "18810177260010000001",
                     "purpose": "Оплата за текущий месяц"}),
         Payment(family_id=family.id, title="ОСАГО", amount_kop=_kop(5_200), category="transport", due_date=day(9),
                 author_id=petya.id, account_mode="shared_common", source="shared", split_mode="none",
-                payment_method="manual", payment_details={
+                payment_method="online", payment_details={
                     "recipient": "Страховая компания", "method": "bank_account", "account": "40702810900000000001",
                     "bic": "044525225", "inn": "7700000000", "purpose": "Полис ОСАГО"}),
         Payment(family_id=family.id, title="Годовая подписка", amount_kop=_kop(2_990), category="other", due_date=day(12),
                 author_id=masha.id, account_mode="shared_split", source="shared", split_mode="equal",
-                split_members=members, payment_method="manual", payment_details={
+                split_members=members, payment_method="online", payment_details={
                     "recipient": "Онлайн-сервис", "method": "card", "cardNumber": "4276000012345678",
                     "purpose": "Годовая подписка"}),
+        Payment(family_id=family.id, title="Репетитор по английскому", amount_kop=_kop(4_000), category="kids",
+                due_date=day(7), author_id=nina.id, account_mode="shared_split", source="shared",
+                split_mode="equal", split_members=members, payment_method="transfer", payment_details={
+                    "recipient": "Репетитор", "method": "sbp_phone", "phone": "+7 900 000-00-00",
+                    "purpose": "Занятия Нины, декабрь"}),
     ]
     db.add_all(payments)
     await db.flush()

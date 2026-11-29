@@ -43,8 +43,6 @@ interface UIState {
   toasts: Toast[];
   theme: Theme;
   dataStatus: DataStatus;
-  /** Просмотренные подсказки на Обзоре. */
-  viewedStories: string[];
   /** Invite links created in this tab: the server shows a code only once. Key: `${familyId}:${role}` */
   inviteLinks: Record<string, { url: string; expiresAt: number }>;
   setTab: (tab: Tab) => void;
@@ -56,7 +54,6 @@ interface UIState {
   removeToast: (id: string) => void;
   setTheme: (theme: Theme) => void;
   setDataStatus: (status: DataStatus) => void;
-  markStoryViewed: (storyId: string) => void;
   rememberInviteLink: (familyId: string, role: Role, link: { url: string; expiresAt: number }) => void;
 }
 
@@ -72,7 +69,6 @@ export const useUIStore = create<UIState>()(
       toasts: [],
       theme: 'light',
       dataStatus: 'loading',
-      viewedStories: [],
       inviteLinks: {},
 
       setTab: (tab) => set({ tab, profileOpen: false }),
@@ -95,28 +91,20 @@ export const useUIStore = create<UIState>()(
 
       setTheme: (theme) => set({ theme }),
       setDataStatus: (dataStatus) => set({ dataStatus }),
-      markStoryViewed: (storyId) => set((state) => state.viewedStories.includes(storyId)
-        ? state
-        : { viewedStories: [...state.viewedStories, storyId] }),
       rememberInviteLink: (familyId, role, link) =>
         set((state) => ({ inviteLinks: { ...state.inviteLinks, [`${familyId}:${role}`]: link } })),
     }),
     {
       name: 'fb-ui-v2',
-      partialize: (s) => ({ theme: s.theme, viewedStories: s.viewedStories }),
-      storage: createSafeLocalStorage<Pick<UIState, 'theme' | 'viewedStories'>>(),
+      partialize: (s) => ({ theme: s.theme }),
+      storage: createSafeLocalStorage<Pick<UIState, 'theme'>>(),
       merge: (persisted, current) => {
         const value = typeof persisted === 'object' && persisted !== null && 'theme' in persisted
           ? persisted.theme
           : null;
-        const viewedStories = typeof persisted === 'object' && persisted !== null && 'viewedStories' in persisted
-          && Array.isArray(persisted.viewedStories)
-          ? persisted.viewedStories.filter((item): item is string => typeof item === 'string')
-          : [];
         return {
           ...current,
           theme: value === 'dark' || value === 'system' || value === 'light' ? value : 'light',
-          viewedStories,
         };
       },
     }

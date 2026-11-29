@@ -30,6 +30,13 @@ import {
 } from './logic';
 import { getDemoState, saveDemoState } from './storage';
 import { demoCategoryKeys, handleCategoryRequest, isDemoCategory } from './categories';
+import {
+  dismissImportRow,
+  normalizeLegacyPaymentMethods,
+  normalizePaymentMethod,
+  recordImportViews,
+  wasDismissedBefore,
+} from './payments';
 import type {
   DemoExpense,
   DemoImport,
@@ -53,6 +60,7 @@ type Body = Record<string, unknown>;
 export async function handleLocalDemo(method: DemoMethod, rawPath: string, rawBody?: unknown): Promise<unknown> {
   // Work on a snapshot so a validation error cannot leave a half-applied mutation in memory.
   const state = structuredClone(getDemoState());
+  normalizeLegacyPaymentMethods(state);
   refreshDebtReminders(state);
   const body = isRecord(rawBody) ? rawBody : {};
   const url = new URL(rawPath, 'https://local.demo');
@@ -145,6 +153,9 @@ export async function handleLocalDemo(method: DemoMethod, rawPath: string, rawBo
   } else if (method === 'GET' && path === '/imports') result = state.imports.map((item) => importOut(item, false));
   else if (method === 'POST' && path === '/imports') result = createImport(state, stringValue(body.filename), stringValue(body.content));
   else if (method === 'POST' && path === '/imports/card') result = createCardImport(state, optionalString(body.month) ?? demoToday().slice(0, 7));
+  else if (/^\/imports\/[^/]+\/lines\/[^/]+\/dismiss$/.test(path) && method === 'POST') {
+    result = importOut(dismissImportRow(state, decodeSegment(path.split('/')[2]), decodeSegment(path.split('/')[4])));
+  }
   else if (/^\/imports\/[^/]+\/confirm$/.test(path) && method === 'POST') {
     result = confirmImport(state, decodeSegment(path.split('/')[2]), Array.isArray(body.rows) ? body.rows : []);
   } else if (/^\/imports\/[^/]+$/.test(path) && method === 'GET') {
@@ -416,7 +427,7 @@ function savePayment(state: DemoState, id: string | null, body: Body) {
   const title = cleanTitle(body.title);
   const category = checkCategory(state, body.category);
   const amountMode = body.amountMode === 'invoice' ? 'invoice' : 'fixed';
-  const method = body.paymentMethod === undefined && existing ? existing.paymentMethod : body.paymentMethod === 'autopay' ? 'autopay' : 'manual';
+  const method = normalizePaymentMethod(body.paymentMethod, existing?.paymentMethod ?? 'online');
   const paymentData = validatePaymentMethod(body, amountMode, method, existing ?? null);
   const split = splitConfig(state, body.splitMode ?? existing?.splitMode ?? 'none', body.splitMembers, body.splitShares, existing ?? null);
   const rule = recurrenceRule(body, dueDate, existing ?? null);
@@ -503,6 +514,9 @@ function findPayment(state: DemoState, id: string): DemoPayment {
 function setPaymentPaid(state: DemoState, id: string, paid: boolean, shared: boolean) {
   const payment = findPayment(state, id);
   if (shared && !paid) fail('Выберите оплату с общего счёта', undefined, 422);
+  if (shared && payment.paymentMethod === 'transfer') {
+    fail('Перевод по реквизитам оплачивается в своём банке — затем запишите оплату', undefined, 409);
+  }
   if (paid) {
     if (payment.status === 'paid') return { payment: paymentOut(state, payment), expense: null };
     if (payment.amountKop <= 0) fail('Сначала укажите сумму выставленного счёта', 'amount', 422);
@@ -516,11 +530,13 @@ function setPaymentPaid(state: DemoState, id: string, paid: boolean, shared: boo
         fail(`На общем счёте недостаточно денег: не хватает ${formatted} ₽`, undefined, 409);
       }
     }
+    const personalTransfer = payment.paymentMethod === 'transfer' && !shared;
     const expense: DemoExpense = {
       id: nextId(state, 'expense'), title: payment.title, amountKop: payment.amountKop,
       category: payment.category, date: demoToday(), authorId: state.currentUserId, paidBy: state.currentUserId,
-      paymentId: payment.id, source: 'shared', splitMode: payment.splitMode, splitMembers: payment.splitMembers,
-      splitShares: payment.splitShares, accountMode: payment.accountMode, createdAt: Date.now(),
+      paymentId: payment.id, source: personalTransfer ? 'personal' : 'shared', splitMode: payment.splitMode,
+      splitMembers: payment.splitMembers, splitShares: payment.splitShares,
+      accountMode: personalTransfer ? 'personal_split' : payment.accountMode, createdAt: Date.now(),
     };
     state.expenses.push(expense);
     payment.status = 'paid';
@@ -708,6 +724,7 @@ function createImport(state: DemoState, filename: string, content: string): Retu
       ...row,
       suggestedCategory: rule ?? row.suggestedCategory,
       duplicate: !!row.fingerprint && known.has(row.fingerprint),
+      dismissed: wasDismissedBefore(state, row.fingerprint),
     };
   });
   const batch: DemoImport = {
@@ -728,10 +745,14 @@ function createCardImport(state: DemoState, month: string) {
   const latest = [...state.imports]
     .filter((item) => item.createdBy === state.currentUserId && item.filename === filename)
     .sort((a, b) => b.createdAt - a.createdAt)[0];
-  if (latest && (latest.status === 'pending' || latest.rows.every((row) => row.duplicate || row.expenseId))) return importOut(latest);
+  if (latest && (latest.status === 'pending' || latest.rows.every((row) => row.duplicate || row.expenseId || row.dismissed))) {
+    recordImportViews(latest, demoToday());
+    return importOut(latest);
+  }
   const result = createImport(state, filename, cardStatement(state.currentUserId, month));
   const batch = state.imports.find((item) => item.id === result.id) as DemoImport;
-  if (batch.rows.every((row) => row.duplicate)) batch.status = 'confirmed';
+  if (batch.rows.every((row) => row.duplicate || row.dismissed)) batch.status = 'confirmed';
+  recordImportViews(batch, demoToday());
   return importOut(batch);
 }
 
@@ -744,7 +765,7 @@ function confirmImport(state: DemoState, id: string, choicesRaw: unknown[]) {
   let imported = 0;
   for (const row of batch.rows) {
     const choice = choices.get(row.id);
-    if (row.error || row.duplicate || choice && choice.include === false) continue;
+    if (row.error || row.duplicate || row.dismissed || choice && choice.include === false) continue;
     const category = choice?.category ?? row.suggestedCategory;
     if (!isDemoCategory(state, category)) fail('Выберите категорию', 'rows', 422);
     const accountMode = choice?.accountMode === 'personal_split' ? 'personal_split' : 'outside';
@@ -776,6 +797,7 @@ function discardImport(state: DemoState, id: string): void {
 }
 
 function importOut(batch: DemoImport, withRows = true) {
+  const visibleRows = batch.rows.filter((row) => !row.dismissed);
   return {
     id: batch.id,
     status: batch.status,
@@ -783,16 +805,17 @@ function importOut(batch: DemoImport, withRows = true) {
     createdAt: batch.createdAt,
     createdBy: batch.createdBy,
     totalRows: batch.totalRows,
-    spendingRows: batch.rows.length,
+    spendingRows: visibleRows.length,
     skippedIncome: batch.skippedIncome,
-    duplicates: batch.rows.filter((row) => row.duplicate).length,
-    errors: batch.rows.filter((row) => row.error).length,
+    duplicates: visibleRows.filter((row) => row.duplicate).length,
+    errors: visibleRows.filter((row) => row.error).length,
     imported: batch.imported,
-    rows: withRows ? batch.rows.map((row) => ({
+    rows: withRows ? visibleRows.map((row) => ({
       id: row.id, rowNo: row.rowNo, date: row.date,
       amount: row.amountKop === null ? null : rubles(row.amountKop), description: row.description,
       mcc: row.mcc, suggestedCategory: row.suggestedCategory, duplicate: row.duplicate,
-      error: row.error, expenseId: row.expenseId,
+      error: row.error, expenseId: row.expenseId, dismissed: !!row.dismissed,
+      viewCount: row.viewCount ?? 0, lastViewedOn: row.lastViewedOn ?? null,
     })) : null,
   };
 }
@@ -869,7 +892,7 @@ function cardStatement(memberId: string, month: string): string {
   return `${rows.join('\n')}\n`;
 }
 
-function validatePaymentMethod(body: Body, amountMode: 'fixed' | 'invoice', method: 'manual' | 'autopay', existing: DemoPayment | null) {
+function validatePaymentMethod(body: Body, amountMode: 'fixed' | 'invoice', method: DemoPayment['paymentMethod'], existing: DemoPayment | null) {
   const existingAmount = existing ? rubles(existing.amountKop) : 0;
   const amountKopValue = amountKop(body.amount ?? existingAmount, 'amount', amountMode === 'invoice');
   if (amountMode === 'fixed' && !amountKopValue) fail('Укажите сумму платежа', 'amount', 422);
@@ -896,6 +919,7 @@ function validatePaymentMethod(body: Body, amountMode: 'fixed' | 'invoice', meth
     };
   }
   const details = isRecord(body.paymentDetails) ? body.paymentDetails as unknown as PaymentDetails : existing?.paymentDetails ?? null;
+  if (method === 'transfer' && !details) fail('Для перевода вручную укажите реквизиты', 'paymentDetails', 422);
   if (details) {
     if (!MANUAL_METHODS.includes(details.method)) fail('Выберите реквизиты: СБП, карта, счёт или УИН', 'paymentDetails', 422);
     if (!details.recipient?.trim()) fail('Укажите получателя', 'paymentDetails', 422);

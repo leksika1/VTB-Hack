@@ -1036,3 +1036,25 @@ export async function deleteFamilyCategory(key: import('../types').ExpenseCatego
   removeFamilyCategory(key);
   await refreshData().catch(() => {});
 }
+
+/** Скрыть предложение из черновика импорта; сервер запоминает выбор для следующих черновиков. */
+export function dismissPersonalPurchase(importId: string, lineId: string): Promise<PurchaseImport> {
+  return request(`/imports/${encodeURIComponent(importId)}/lines/${encodeURIComponent(lineId)}/dismiss`, {
+    method: 'POST',
+  });
+}
+
+/* === Поток A: подробности целей === */
+export interface GoalContribution {
+  id: string;
+  goalId: string;
+  memberId: string | null;
+  amount: number;
+  date: string;
+  createdAt: number;
+}
+
+/** История взносов в цель доступна одинаково для серверной и локальной демо-сессии. */
+export async function listGoalContributions(goalId: string): Promise<GoalContribution[]> {
+  return request<GoalContribution[]>(`/goals/${goalId}/contributions`);
+}

@@ -131,12 +131,19 @@ export function PaymentDetailsModal({ paymentId }: { paymentId: string }) {
     return `${name} — ${share}`;
   });
   const manual = payment.paymentDetails;
+  const transferRequisite = manual?.method === 'sbp_phone' ? manual.phone
+    : manual?.method === 'card' ? manual.cardNumber
+      : manual?.method === 'bank_account' ? [manual.account, manual.bic && `БИК ${manual.bic}`].filter(Boolean).join(' · ')
+        : manual?.uin;
 
   return (
     <Modal title={payment.title} onClose={close} size="lg" footer={<div className="flex w-full flex-wrap gap-2">
       {payment.status === 'upcoming' ? <>
-        <Button className="flex-1" onClick={() => setConfirmPay(true)}>Оплатить сейчас</Button>
-        <Button className="flex-1" variant="secondary" loading={setPaid.pending} onClick={() => togglePaid(true)}>Записать оплату</Button>
+        {payment.paymentMethod === 'online' && <Button className="flex-1" onClick={() => setConfirmPay(true)}>Оплатить сейчас</Button>}
+        <Button className="flex-1" variant={payment.paymentMethod === 'transfer' ? 'primary' : 'secondary'}
+          loading={setPaid.pending} onClick={() => togglePaid(true)}>
+          {payment.paymentMethod === 'transfer' ? 'Я перевёл — записать оплату' : 'Записать оплату'}
+        </Button>
         <Button variant="ghost" icon={<Edit size={16} />} onClick={() => openModal({ type: 'paymentForm', paymentId })}>Изменить</Button>
         <Button variant="ghost" icon={<DeleteIcon size={16} />} onClick={() => setConfirmDelete(true)}>Удалить</Button>
       </> : <Button className="flex-1" variant="secondary" loading={setPaid.pending} onClick={() => togglePaid(false)}>Вернуть</Button>}
@@ -164,7 +171,7 @@ export function PaymentDetailsModal({ paymentId }: { paymentId: string }) {
             <DetailRow label="Лимит" value={payment.limitAmount === null ? 'Не задан' : formatCurrency(payment.limitAmount)} />
             {payment.invoiceIssuedAt && <DetailRow label="Последний выставленный счёт" value={formatCurrency(payment.amount)} />}
           </>}
-          {manual && <>
+          {manual && payment.paymentMethod !== 'transfer' && <>
             <DetailRow label="Получатель" value={manual.recipient} />
             {manual.phone && <DetailRow label="Телефон" value={<CopyValue value={manual.phone} label="Телефон" onCopy={copy} />} />}
             {manual.cardNumber && <DetailRow label="Номер карты" value={<CopyValue value={manual.cardNumber} label="Номер карты" onCopy={copy} />} />}
@@ -176,6 +183,14 @@ export function PaymentDetailsModal({ paymentId }: { paymentId: string }) {
             <DetailRow label="Назначение" value={manual.purpose} />
           </>}
         </dl>
+        {manual && payment.paymentMethod === 'transfer' && <section className="space-y-3 rounded-control border border-line-strong bg-surface-muted p-4"
+          aria-labelledby="transfer-details-title">
+          <h3 id="transfer-details-title" className="text-lg font-semibold text-ink">Куда перевести</h3>
+          <TransferCopyCard label="Получатель" value={manual.recipient} onCopy={copy} />
+          <TransferCopyCard label="Реквизиты" value={transferRequisite ?? ''} onCopy={copy} />
+          <TransferCopyCard label="Комментарий к переводу" value={manual.purpose} onCopy={copy} />
+          <p className="text-sm text-ink-2">Переведите деньги в своём банке, затем запишите оплату кнопкой ниже.</p>
+        </section>}
         {family?.isDemo && payment.status === 'upcoming' && payment.paymentMethod === 'autopay'
           && payment.autopayType === 'by_invoice' && <section className="space-y-3 rounded-control bg-surface-muted p-3">
           <h3 className="font-medium text-ink">Демо-сценарий счёта</h3>
@@ -206,4 +221,19 @@ function CopyValue({ value, label, onCopy }: {
     <span className="tabular">{value}</span>
     <Button size="sm" variant="ghost" icon={<Copy size={14} />} onClick={() => onCopy(value, label)}>Скопировать</Button>
   </span>;
+}
+
+function TransferCopyCard({ label, value, onCopy }: {
+  label: string;
+  value: string;
+  onCopy: (value: string, label: string) => void;
+}) {
+  return <div className="rounded-control border border-line bg-surface p-3">
+    <p className="text-sm text-ink-2">{label}</p>
+    <div className="mt-1 flex flex-wrap items-center justify-between gap-2">
+      <strong className="min-w-0 text-lg wrap-anywhere text-ink">{value || '—'}</strong>
+      {value && <Button size="sm" variant="secondary" icon={<Copy size={14} />}
+        onClick={() => onCopy(value, label)}>Скопировать</Button>}
+    </div>
+  </div>;
 }

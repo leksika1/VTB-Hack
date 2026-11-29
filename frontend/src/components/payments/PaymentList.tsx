@@ -34,7 +34,8 @@ function PaymentRow({ payment, paidDate, overview = false }: {
       payment.recurrence !== 'once' ? recurrenceLabels[payment.recurrence] : null,
       paymentMethodLabel(payment),
     ].filter(Boolean);
-    const canPay = payment.status === 'upcoming' && payment.paymentMethod === 'manual';
+    const canPay = payment.status === 'upcoming' && payment.paymentMethod === 'online';
+    const showDetails = payment.status === 'upcoming' && payment.paymentMethod === 'transfer';
 
     return (
       <li className="overview-payment-row">
@@ -48,6 +49,7 @@ function PaymentRow({ payment, paidDate, overview = false }: {
         <span className="overview-payment-side">
           <T as="span" font="Subtitle/Subtitle 2" className="tabular whitespace-nowrap text-ink">{formatCurrency(payment.amount)}</T>
           {canPay && <Button size="sm" variant="secondary" onClick={open}>Оплатить</Button>}
+          {showDetails && <Button size="sm" variant="secondary" onClick={open}>Реквизиты</Button>}
         </span>
         <span className="overview-payment-details text-[13px] text-ink-2">{details.join(' · ')}</span>
       </li>

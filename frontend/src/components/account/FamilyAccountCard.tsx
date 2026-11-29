@@ -11,11 +11,12 @@ import { formatBalance, formatCurrency, formatSigned } from '../../utils/currenc
 import { formatDateShort, formatMonthGenitive, formatMonthLower, toMonthKey } from '../../utils/date';
 import { MONTH_CHANGE_MS } from '../../utils/motion';
 import { AmountRow, Avatar } from '../ui/Misc';
-import { Button, IconButton } from '../ui/Button';
+import { Button } from '../ui/Button';
 import { Card } from '../ui/Card';
 import { Disclosure } from '../ui/Disclosure';
-import { Calendar, Eye, Plus, Receipt, Refresh } from '../ui/icons';
+import { Calendar, Plus, Receipt, Refresh } from '../ui/icons';
 import { ProgressBar } from '../ui/ProgressBar';
+import { GoalDetailsModal } from '../goals/GoalDetailsModal';
 
 export function FamilyAccountCard() {
   const month = useUIStore((s) => s.monthKey);
@@ -27,6 +28,7 @@ export function FamilyAccountCard() {
   const monthSummary = useMonthSummary(month);
   const account = useAccountSummary(month);
   const [amountsVisible, setAmountsVisible] = useState(true);
+  const [selectedGoalId, setSelectedGoalId] = useState<string | null>(null);
   const own = currentUserId ? account.data?.members.find((member) => member.memberId === currentUserId) : undefined;
   const due = own?.due ?? 0;
   const canTopUp = month === toMonthKey();
@@ -77,8 +79,16 @@ export function FamilyAccountCard() {
   };
 
   return (
-    <section className="account-card" aria-label="Общий счёт и быстрые действия">
-      <Card as="div" tone="brand" className="account-hero overflow-clip">
+    <>
+      <section className="account-card" aria-label="Общий счёт и быстрые действия">
+        <Card as="div" tone="brand" className="account-hero overflow-clip">
+          <AccountHeroArt />
+          <button type="button"
+            aria-label={amountsVisible ? 'Скрыть суммы счёта' : 'Показать суммы счёта'}
+            className="account-visibility"
+            onClick={() => setAmountsVisible((visible) => !visible)}>
+            <VisibilityIcon hidden={!amountsVisible} />
+          </button>
         <section ref={heroRef} aria-labelledby="family-account-title"
           aria-busy={account.loading || undefined}>
           <div ref={contentRef} className="account-hero-content">
@@ -104,13 +114,6 @@ export function FamilyAccountCard() {
                 <p key={month} className={`balance-number account-balance ${monthIn}`}>
                   <BalanceAmount amount={account.data.balance} visible={amountsVisible} />
                 </p>
-                <IconButton
-                  label={amountsVisible ? 'Скрыть суммы счёта' : 'Показать суммы счёта'}
-                  className="account-visibility !size-11 !rounded-full"
-                  onClick={() => setAmountsVisible((visible) => !visible)}
-                >
-                  <Eye size={20} />
-                </IconButton>
               </div>
               <dl key={month} className={`account-metrics ${monthIn}`}>
                 <div>
@@ -118,11 +121,11 @@ export function FamilyAccountCard() {
                   <dd><ConcealedAmount visible={amountsVisible}>{formatBalance(account.data.afterPlanned)}</ConcealedAmount></dd>
                 </div>
                 <div>
-                  <dt>Запланировано</dt>
+                  <dt>Запланированные платежи</dt>
                   <dd><ConcealedAmount visible={amountsVisible}>{formatCurrency(account.data.planned)}</ConcealedAmount></dd>
                 </div>
                 <div>
-                  <dt>Вам внести</dt>
+                  <dt>Необходимо внести</dt>
                   <dd className={due > 0 ? 'attention' : undefined}>
                     <ConcealedAmount visible={amountsVisible}>{formatCurrency(due)}</ConcealedAmount>
                   </dd>
@@ -138,38 +141,80 @@ export function FamilyAccountCard() {
           )}
           </div>
         </section>
-      </Card>
+        </Card>
 
-      {account.data && (
-        <div className="account-insights" aria-label="Главное за месяц">
-          {goal && (
-            <article className="account-insight account-insight-goal">
-              <p>Цель: {goal.title}</p>
-              <strong className="tabular">{goal.percent}%</strong>
-              <ProgressBar size="sm" value={goal.saved} max={goal.target}
-                label={`${goal.title}: накоплено ${goal.percent}%`} />
+        {account.data && (
+          <div className="account-insights" aria-label="Главное за месяц">
+            {goal && (
+              <article className="account-insight account-insight-goal relative">
+                <button type="button" className="account-insight-hit"
+                  aria-label={`Подробнее о цели «${goal.title}»`} onClick={() => setSelectedGoalId(goal.id)} />
+                <p className="account-insight-content">Цель: {goal.title}</p>
+                <strong className="account-insight-content tabular">{goal.percent}%</strong>
+                <div className="account-insight-content">
+                  <ProgressBar size="sm" value={goal.saved} max={goal.target}
+                    label={`${goal.title}: накоплено ${goal.percent}%`} />
+                </div>
+                <button type="button" className="account-goal-add" aria-label="Пополнить цель"
+                  onClick={() => openModal({ type: 'goalContribution', goalId: goal.id })}>
+                  <Plus size={20} />
+                </button>
+              </article>
+            )}
+            <article className="account-insight">
+              <p>Платежи до конца месяца</p>
+              <strong className="tabular">{formatCurrency(monthSummary.reserved)}</strong>
             </article>
-          )}
-          <article className="account-insight">
-            <p>Платежи до конца месяца</p>
-            <strong className="tabular">{formatCurrency(monthSummary.reserved)}</strong>
-          </article>
-          <article className="account-insight">
-            <p>Ваша доля</p>
-            <strong className="tabular">{due > 0 ? `Внести ${formatCurrency(due)}` : 'Расчёт закрыт'}</strong>
-          </article>
-        </div>
-      )}
-
-      <div className="account-actions" aria-label="Быстрые действия">
-        <AccountAction icon={<Plus size={23} />} label="Добавить покупку" onClick={() => openModal({ type: 'expenseForm' })} />
-        <AccountAction icon={<Calendar size={23} />} label="Добавить платёжку" onClick={() => openModal({ type: 'paymentForm' })} />
-        <AccountAction icon={<Receipt size={23} />} label="Из покупок или выписки" onClick={() => setTab('records')} />
-        {account.data && canTopUp && (
-          <AccountAction icon={<Plus size={23} />} label={due > 0 ? 'Докинуть свою долю' : 'Пополнить общий счёт'} onClick={topUp} />
+            <article className={`account-insight account-share-${own?.status ?? 'even'}`}>
+              <p>Ваша доля</p>
+              <strong className="tabular">
+                {own?.status === 'owes'
+                  ? `−${formatCurrency(due)} · нужно внести`
+                  : own?.status === 'overpaid'
+                    ? `+${formatCurrency(own.overpaid)} · переплата`
+                    : 'Всё внесено'}
+              </strong>
+            </article>
+          </div>
         )}
-      </div>
-    </section>
+
+        <div className="account-actions" aria-label="Быстрые действия">
+          <AccountAction icon={<Plus size={23} />} label="Добавить покупку" onClick={() => openModal({ type: 'expenseForm' })} />
+          <AccountAction icon={<Calendar size={23} />} label="Добавить платёжку" onClick={() => openModal({ type: 'paymentForm' })} />
+          <AccountAction icon={<Receipt size={23} />} label="Из покупок или выписки" onClick={() => setTab('records')} />
+          {account.data && canTopUp && (
+            <AccountAction icon={<Plus size={23} />} label={due > 0 ? 'Докинуть свою долю' : 'Пополнить общий счёт'} onClick={topUp} />
+          )}
+        </div>
+      </section>
+      {selectedGoalId && <GoalDetailsModal goalId={selectedGoalId} onClose={() => setSelectedGoalId(null)} />}
+    </>
+  );
+}
+
+function VisibilityIcon({ hidden }: { hidden: boolean }) {
+  return (
+    <svg viewBox="0 0 24 24" width="20" height="20" fill="none" aria-hidden>
+      <path d="M2.5 12s3.5-6 9.5-6 9.5 6 9.5 6-3.5 6-9.5 6-9.5-6-9.5-6Z"
+        stroke="currentColor" strokeWidth="1.7" strokeLinecap="round" strokeLinejoin="round" />
+      <circle cx="12" cy="12" r="2.5" stroke="currentColor" strokeWidth="1.7" />
+      {hidden && <path d="m4 4 16 16" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round" />}
+    </svg>
+  );
+}
+
+function AccountHeroArt() {
+  return (
+    <svg className="account-hero-art" viewBox="0 0 760 260" preserveAspectRatio="xMidYMid slice" aria-hidden>
+      <path d="M428-22c51 24 45 74 98 92 54 18 88-25 141-4 47 19 65 71 118 75"
+        fill="none" stroke="currentColor" strokeWidth="2" opacity=".23" />
+      <path d="M390 8c59 27 54 86 113 107 60 21 99-27 159-3 55 22 75 82 135 87"
+        fill="none" stroke="currentColor" strokeWidth="18" opacity=".07" />
+      <circle cx="628" cy="58" r="72" fill="none" stroke="currentColor" strokeWidth="2" opacity=".16" />
+      <circle cx="628" cy="58" r="46" fill="none" stroke="currentColor" strokeWidth="12" opacity=".06" />
+      <circle cx="694" cy="204" r="92" fill="none" stroke="currentColor" strokeWidth="2" opacity=".11" />
+      <path d="M585 181c28-20 67-16 90 10s61 31 87 9" fill="none" stroke="currentColor" strokeWidth="2" opacity=".2" />
+    </svg>
   );
 }
 
@@ -240,7 +285,19 @@ function ContributionsCard({ month, summary, detailed, loading = false, error = 
 }) {
   const family = useFamilyStore((s) => s.family);
   const currentUserId = useFamilyStore((s) => s.currentUserId);
+  const setTab = useUIStore((s) => s.setTab);
   const [membersOpen, setMembersOpen] = useState(true);
+  const [othersOpen, setOthersOpen] = useState(false);
+  const currentMember = summary?.members.find((member) => member.memberId === currentUserId) ?? summary?.members[0];
+  const otherMembers = summary?.members.filter((member) => member.memberId !== currentMember?.memberId) ?? [];
+
+  const memberRow = (member: AccountMemberSummary, rowDetailed: boolean) => (
+    <ContributionMemberRow key={member.memberId} member={member} detailed={rowDetailed}
+      color={family?.members.find((item) => item.id === member.memberId)?.color}
+      isCurrent={member.memberId === currentUserId}
+      isOwner={family?.ownerId === member.memberId
+        || family?.members.find((item) => item.id === member.memberId)?.isOwner === true} />
+  );
 
   return (
     <Card className="contributions-card px-3 py-3 sm:px-4 sm:py-4">
@@ -253,15 +310,26 @@ function ContributionsCard({ month, summary, detailed, loading = false, error = 
         )}
         {summary && (
           <>
-            <ul key={month} className="space-y-2 pt-1">
-              {summary.members.map((member) => (
-                <ContributionMemberRow key={member.memberId} member={member} detailed={detailed}
-                  color={family?.members.find((item) => item.id === member.memberId)?.color}
-                  isCurrent={member.memberId === currentUserId}
-                  isOwner={family?.ownerId === member.memberId
-                    || family?.members.find((item) => item.id === member.memberId)?.isOwner === true} />
-              ))}
-            </ul>
+            {detailed ? (
+              <ul key={month} className="space-y-2 pt-1">
+                {summary.members.map((member) => memberRow(member, true))}
+              </ul>
+            ) : (
+              <div key={month} className="pt-1">
+                {currentMember && <ul className="space-y-2">{memberRow(currentMember, false)}</ul>}
+                {otherMembers.length > 0 && (
+                  <Disclosure title={`Остальные участники (${otherMembers.length})`}
+                    open={othersOpen} onOpenChange={setOthersOpen} className="contribution-others mt-2 select-none">
+                    <ul className="space-y-2 pt-1">
+                      {otherMembers.map((member) => memberRow(member, false))}
+                    </ul>
+                  </Disclosure>
+                )}
+                <Button className="mt-1 !px-0" size="sm" variant="ghost" onClick={() => setTab('analytics')}>
+                  Подробнее в аналитике
+                </Button>
+              </div>
+            )}
             <div className="mt-3 pt-2">
               <ContributionHistory summary={summary} />
             </div>

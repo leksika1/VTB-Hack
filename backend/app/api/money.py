@@ -83,6 +83,15 @@ async def confirm_import(import_id: str, body: ImportConfirmIn, member: CurrentM
     return out
 
 
+@router.post("/imports/{import_id}/lines/{line_id}/dismiss", response_model=ImportOut, tags=["imports"],
+             summary="Скрыть предложение из импорта личной карты")
+async def dismiss_import_row(import_id: str, line_id: str, member: CurrentMember, db: Db):
+    batch = await imports.dismiss_row(db, member, import_id, line_id)
+    out = ImportOut.of(batch, with_rows=True)
+    await db.commit()
+    return out
+
+
 @router.delete("/imports/{import_id}", status_code=204, tags=["imports"])
 async def discard_import(import_id: str, member: CurrentMember, db: Db):
     await imports.discard(db, member, import_id)

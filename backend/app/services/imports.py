@@ -57,10 +57,18 @@ async def create(db: AsyncSession, member: Member, body: ImportIn) -> StatementI
 
     prints = fingerprints(parsed.rows)
     known = set()
+    dismissed = set()
     candidates = [p for p in prints if p]
     if candidates:
         known = set(await db.scalars(select(Expense.import_fingerprint).where(
             Expense.family_id == member.family_id, Expense.import_fingerprint.in_(candidates))))
+        dismissed = set(await db.scalars(select(ImportRow.fingerprint).join(
+            StatementImport, StatementImport.id == ImportRow.import_id,
+        ).where(
+            StatementImport.created_by == member.id,
+            ImportRow.dismissed.is_(True),
+            ImportRow.fingerprint.in_(candidates),
+        )))
     rules = await _rules(db, member.family_id)
 
     batch = StatementImport(family_id=member.family_id, created_by=member.id,
@@ -73,6 +81,7 @@ async def create(db: AsyncSession, member: Member, body: ImportIn) -> StatementI
             import_id=batch.id, row_no=row.row_no, date=row.date, amount_kop=row.amount_kop,
             description=row.description, mcc=row.mcc, error=row.error, fingerprint=fp,
             duplicate=fp in known,
+            dismissed=fp in dismissed,
             suggested_category=suggest_category(row.description, row.mcc, rules),
         ))
     await db.flush()
@@ -133,14 +142,30 @@ async def create_card(db: AsyncSession, member: Member, month_key: str) -> State
     ).order_by(StatementImport.created_at.desc()).limit(1))
     if latest is not None:
         await db.refresh(latest, ["rows"])
-        if latest.status == "pending" or all(row.duplicate or row.expense_id for row in latest.rows):
+        if latest.status == "pending" or all(row.duplicate or row.expense_id or row.dismissed for row in latest.rows):
+            await record_views(db, latest)
             return latest
     content = await card_statement_provider().fetch_csv(member.id, month_key, clock.today())
     batch = await create(db, member, ImportIn(filename=filename, content=content))
-    if all(row.duplicate for row in batch.rows):
+    if all(row.duplicate or row.dismissed for row in batch.rows):
         batch.status = "confirmed"
-        await db.flush()
+    await record_views(db, batch)
     return batch
+
+
+async def record_views(db: AsyncSession, batch: StatementImport) -> None:
+    """Засчитать показ предложений не чаще одного раза в московский календарный день."""
+    today = clock.today()
+    for row in batch.rows:
+        if row.dismissed or row.duplicate or row.error or row.expense_id:
+            continue
+        if row.last_viewed_on == today:
+            continue
+        row.last_viewed_on = today
+        row.view_count += 1
+        if row.view_count >= 3:
+            row.dismissed = True
+    await db.flush()
 
 
 async def _get(db: AsyncSession, member: Member, import_id: str, lock: bool = False) -> StatementImport:
@@ -175,7 +200,7 @@ async def confirm(db: AsyncSession, member: Member, import_id: str, body: Import
     to_import = []
     for row in batch.rows:
         choice = choices.get(row.id)
-        if row.error or row.duplicate or (choice and not choice.include):
+        if row.error or row.duplicate or row.dismissed or (choice and not choice.include):
             continue
         category = (choice.category if choice and choice.category else row.suggested_category)
         category = await validate_category(db, member.family_id, category, "rows")
@@ -210,6 +235,19 @@ async def confirm(db: AsyncSession, member: Member, import_id: str, body: Import
     await notifications.debt_reminders(db, member.family_id)
     audit.record(db, member, "import.confirm", entity_type="statement_import", entity_id=batch.id,
                  summary=f"Подтверждён импорт выписки: {batch.imported} операций")
+    return batch
+
+
+async def dismiss_row(db: AsyncSession, member: Member, import_id: str, row_id: str) -> StatementImport:
+    batch = await _get(db, member, import_id, lock=True)
+    if batch.status != "pending":
+        raise Conflict("Скрывать предложения можно только в неподтверждённом импорте")
+    await db.refresh(batch, ["rows"])
+    row = next((item for item in batch.rows if item.id == row_id), None)
+    if row is None:
+        raise NotFound("Строка импорта не найдена")
+    row.dismissed = True
+    await db.flush()
     return batch
 
 
