@@ -359,7 +359,7 @@ class ImportRow(Base):
     expense_id: Mapped[str | None] = mapped_column(ForeignKey("expenses.id", ondelete="SET NULL"), default=None)
     dismissed: Mapped[bool] = mapped_column(default=False, server_default=text("false"))
     view_count: Mapped[int] = mapped_column(Integer, default=0, server_default=text("0"))
-    last_viewed_on: Mapped[date | None] = mapped_column(Date, default=None)
+    last_viewed_on: Mapped[date | None] = mapped_column(Date, nullable=True, default=None)
 
 
 class CategoryRule(Base):
