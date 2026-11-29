@@ -42,7 +42,7 @@ function PaymentRow({ payment, paidDate, overview = false }: {
           aria-label={`Открыть платёж «${payment.title}»`}>
           <CategoryIcon category={payment.category} />
           <span className="min-w-0 text-left">
-            <T as="span" font="Subtitle/Subtitle 2" className="block truncate text-[15px]! font-medium! text-ink">{payment.title}</T>
+            <T as="span" font="Subtitle/Subtitle 2" className="block wrap-anywhere text-[15px]! font-medium! text-ink">{payment.title}</T>
           </span>
         </button>
         <span className="overview-payment-side">
