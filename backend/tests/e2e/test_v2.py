@@ -33,10 +33,15 @@ def test_login_id_has_signup_rate_limit(api, new_client):
     created = api.post("/api/families", json={"familyName": "Лимит", "userName": "Анна",
                                                   "pdConsent": True}).json()
     client = new_client()
+    limit = get_settings().rate_limit_signup
     responses = [client.post("/api/auth/login", json={"loginId": created["loginId"]})
-                 for _ in range(get_settings().rate_limit_signup + 1)]
-    assert all(response.status_code == 200 for response in responses[:-1])
-    assert_error(responses[-1], 429, "rate_limited")
+                 for _ in range(limit + 5)]
+    assert all(response.status_code == 200 for response in responses[:limit])
+    # Скользящее окно: если пачка пришлась на стык минут, прошлая минута учитывается с весом чуть
+    # меньше 1 и пропускает пару лишних запросов (как в test_read_rate_limit_per_member)
+    limited = [response for response in responses[limit:] if response.status_code == 429]
+    assert limited, [response.status_code for response in responses[limit:]]
+    assert_error(limited[0], 429, "rate_limited")
 
 
 def test_removed_child_endpoints_are_not_exposed(api):
