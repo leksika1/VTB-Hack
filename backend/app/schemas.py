@@ -135,6 +135,7 @@ class PreferencesIn(Schema):
     debt_reminder_threshold: float | None = None
     default_split: Literal["equal", "none", "ask"] | None = None
     calendar_enabled: bool | None = None
+    split_notifications: bool | None = None
 
 
 class GoalIn(Schema):
@@ -461,12 +462,15 @@ class AccountContributionOut(Schema):
     date: str
     created_at: int
     top_up_suggestion: float | None = None
+    source: str = "manual"
+    auto_topup_rule_id: str | None = None
 
     @classmethod
     def of(cls, contribution: models.AccountContribution) -> "AccountContributionOut":
         return cls(id=contribution.id, member_id=contribution.member_id,
                    amount=kop_to_amount(contribution.amount_kop), date=contribution.date.isoformat(),
-                   created_at=contribution.created_at)
+                   created_at=contribution.created_at, source=contribution.source,
+                   auto_topup_rule_id=contribution.auto_topup_rule_id)
 
 
 class StateOut(Schema):
@@ -718,6 +722,7 @@ class PreferencesOut(Schema):
     debt_reminder_threshold: float
     default_split: str
     calendar_enabled: bool
+    split_notifications: bool
 
 
 class NotificationOut(Schema):
@@ -827,6 +832,53 @@ class ErrorOut(Schema):
 
 
 StateOut.model_rebuild()
+
+
+# ── Поток D: автопополнение общего счёта ──
+
+
+class AutoTopupCreateIn(Schema):
+    amount: float
+    frequency: Literal["weekly", "monthly"]
+    day_of_week: int | None = Field(default=None, ge=1, le=7)
+    day_of_month: int | None = Field(default=None, ge=1, le=28)
+    last_day: bool = False
+    enabled: bool = True
+
+
+class AutoTopupPatchIn(Schema):
+    amount: float | None = None
+    frequency: Literal["weekly", "monthly"] | None = None
+    day_of_week: int | None = Field(default=None, ge=1, le=7)
+    day_of_month: int | None = Field(default=None, ge=1, le=28)
+    last_day: bool | None = None
+    enabled: bool | None = None
+
+
+class AutoTopupOut(Schema):
+    id: str
+    member_id: str
+    member_name: str
+    amount: float
+    frequency: str
+    day_of_week: int | None
+    day_of_month: int | None
+    last_day: bool
+    enabled: bool
+    next_run_on: str
+    created_at: int
+    updated_at: int
+
+    @classmethod
+    def of(cls, rule: models.AutoTopupRule, member_name: str) -> "AutoTopupOut":
+        return cls(
+            id=rule.id, member_id=rule.member_id, member_name=member_name,
+            amount=kop_to_amount(rule.amount_kop), frequency=rule.frequency,
+            day_of_week=rule.day_of_week, day_of_month=rule.day_of_month,
+            last_day=rule.last_day, enabled=rule.enabled,
+            next_run_on=rule.next_run_on.isoformat(), created_at=rule.created_at,
+            updated_at=rule.updated_at,
+        )
 
 
 # ── Поток C: семейные категории ──

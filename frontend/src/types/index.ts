@@ -324,6 +324,46 @@ export interface Toast {
 
 export type Tab = 'overview' | 'records' | 'analytics' | 'calendar' | 'family';
 
+// ── Поток D: автопополнение и уведомления о тратах на поделить ──
+
+export interface AccountContribution {
+  source?: 'manual' | 'auto_topup';
+  autoTopupRuleId?: string | null;
+}
+
+export type AutoTopupFrequency = 'weekly' | 'monthly';
+
+export interface AutoTopupRule {
+  id: string;
+  memberId: string;
+  memberName: string;
+  amount: number;
+  frequency: AutoTopupFrequency;
+  dayOfWeek: number | null;
+  dayOfMonth: number | null;
+  lastDay: boolean;
+  enabled: boolean;
+  nextRunOn: string;
+  createdAt: number;
+  updatedAt: number;
+}
+
+export interface AutoTopupInput {
+  amount: number;
+  frequency: AutoTopupFrequency;
+  dayOfWeek: number | null;
+  dayOfMonth: number | null;
+  lastDay: boolean;
+  enabled?: boolean;
+}
+
+export interface UserPreferences {
+  debtReminderThreshold: number;
+  defaultSplit: SplitMode | 'ask';
+  calendarEnabled: boolean;
+  splitNotifications: boolean;
+}
+
 /** Элемент общего семейного справочника категорий. */
 export interface FamilyCategory {
   key: ExpenseCategory;

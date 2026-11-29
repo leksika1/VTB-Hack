@@ -6,6 +6,7 @@ notify() пишет уведомление каждому получателю (
 задача (send_pending); в режиме EMAIL_BACKEND=outbox письма только лежат в очереди.
 """
 import asyncio
+import hashlib
 import logging
 import smtplib
 from datetime import date
@@ -19,7 +20,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from .. import clock, metrics
 from ..config import get_settings
 from ..domain.budget import compute_month_summary
-from ..models import Budget, EmailOutbox, Member, Notification, Payment, new_id, now_ms
+from ..models import Budget, EmailOutbox, Expense, Member, Notification, Payment, new_id, now_ms
 
 log = logging.getLogger("app.notifications")
 
@@ -78,6 +79,56 @@ async def everyone(db: AsyncSession, family_id: str, exclude: str | None = None)
 
 
 _CATEGORY_NAMES = {"food": "Продукты", "housing": "Жильё", "transport": "Транспорт", "kids": "Дети", "other": "Другое"}
+
+
+def _short_money(amount_kop: int) -> str:
+    if amount_kop % 100 == 0:
+        return f"{amount_kop // 100:,}".replace(",", " ") + " ₽"
+    return f"{amount_kop / 100:,.2f}".replace(",", " ").replace(".", ",") + " ₽"
+
+
+def _expense_verb(name: str, changed: bool) -> str:
+    feminine = name.rstrip().casefold().endswith(("а", "я"))
+    if changed:
+        return "изменила" if feminine else "изменил"
+    return "добавила" if feminine else "добавил"
+
+
+async def split_expense_changed(
+    db: AsyncSession, expense: Expense, actor: Member, *, changed: bool = False,
+) -> int:
+    """Уведомить участников лишь при новом сочетании суммы и долей расхода."""
+    from .account import expense_shares
+
+    if expense.split_mode not in {"equal", "shares"}:
+        return 0
+    shares = expense_shares(expense)
+    recipient_ids = [member_id for member_id, share in shares.items() if member_id != actor.id and share > 0]
+    if not recipient_ids:
+        return 0
+    recipients = list(await db.scalars(
+        select(Member).where(
+            Member.id.in_(recipient_ids), Member.family_id == expense.family_id,
+            Member.left_at.is_(None), Member.status == "active", Member.split_notifications.is_(True),
+        )
+    ))
+    signature_source = f"{expense.amount_kop}|" + "|".join(
+        f"{member_id}:{shares[member_id]}" for member_id in sorted(shares)
+    )
+    signature = hashlib.sha256(signature_source.encode()).hexdigest()[:20]
+    created = 0
+    for recipient in recipients:
+        message = (
+            f"{actor.name} {_expense_verb(actor.name, changed)} «{expense.title}» {_short_money(expense.amount_kop)} — "
+            f"ваша доля {_short_money(shares[recipient.id])}"
+        )
+        created += await notify(
+            db, expense.family_id, [recipient], "split_expense", "Новая трата на поделить", message,
+            {"expenseId": expense.id, "amount": expense.amount_kop / 100,
+             "share": shares[recipient.id] / 100},
+            dedupe_key=f"split_expense:{expense.id}:{signature}",
+        )
+    return created
 
 
 async def check_category_limit(db: AsyncSession, family_id: str, category: str, month_key: str, author_id: str) -> None:

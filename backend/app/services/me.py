@@ -15,7 +15,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from .. import audit
 from ..errors import Conflict, TooManyRequests, ValidationFailed
-from ..models import (AccountContribution, AuditEvent, EmailOutbox, Expense, Family, GoalContribution,
+from ..models import (AccountContribution, AuditEvent, AutoTopupRule, EmailOutbox, Expense, Family, GoalContribution,
                       IdempotencyRecord, InviteLink, Member, MemberSession, Notification, Payment,
                       Settlement, StatementImport, now_ms)
 from ..ratelimit import hit
@@ -64,6 +64,9 @@ async def export_data(db: AsyncSession, member: Member) -> dict:
     contributions = list((await db.scalars(select(AccountContribution).where(
         AccountContribution.member_id == member.id
     ))).all())
+    auto_topups = list((await db.scalars(select(AutoTopupRule).where(
+        AutoTopupRule.member_id == member.id
+    ))).all())
     goal_contributions = list((await db.scalars(select(GoalContribution).where(
         GoalContribution.member_id == member.id
     ))).all())
@@ -89,7 +92,7 @@ async def export_data(db: AsyncSession, member: Member) -> dict:
         "preferences": {
             "debtReminderThresholdKop": member.debt_reminder_threshold_kop,
             "defaultSplit": member.default_split, "calendarEnabled": member.calendar_enabled,
-            "notifyByEmail": member.notify_by_email,
+            "notifyByEmail": member.notify_by_email, "splitNotifications": member.split_notifications,
         },
         "expenses": [{
             "id": item.id, "title": item.title, "amountKop": item.amount_kop,
@@ -106,8 +109,15 @@ async def export_data(db: AsyncSession, member: Member) -> dict:
         } for item in payments],
         "accountContributions": [{
             "id": item.id, "amountKop": item.amount_kop, "date": item.date.isoformat(),
-            "createdAt": item.created_at,
+            "createdAt": item.created_at, "source": item.source,
+            "autoTopupRuleId": item.auto_topup_rule_id,
         } for item in contributions],
+        "autoTopupRules": [{
+            "id": item.id, "amountKop": item.amount_kop, "frequency": item.frequency,
+            "dayOfWeek": item.day_of_week, "dayOfMonth": item.day_of_month,
+            "lastDay": item.last_day, "enabled": item.enabled,
+            "nextRunOn": item.next_run_on.isoformat(), "createdAt": item.created_at,
+        } for item in auto_topups],
         "goalContributions": [{
             "id": item.id, "goalId": item.goal_id, "amountKop": item.amount_kop,
             "date": item.date.isoformat(), "createdAt": item.created_at,
@@ -154,6 +164,7 @@ async def delete_data(db: AsyncSession, member: Member) -> None:
     await db.execute(delete(StatementImport).where(StatementImport.created_by == member_id))
     await db.execute(delete(IdempotencyRecord).where(IdempotencyRecord.scope == member_id))
     await db.execute(delete(InviteLink).where(InviteLink.created_by == member_id))
+    await db.execute(delete(AutoTopupRule).where(AutoTopupRule.member_id == member_id))
     await db.execute(delete(MemberSession).where(MemberSession.member_id == member_id))
     await db.execute(update(AuditEvent).where(AuditEvent.actor_id == member_id).values(actor_id=None))
 
@@ -165,6 +176,7 @@ async def delete_data(db: AsyncSession, member: Member) -> None:
     member.debt_reminder_threshold_kop = 100_000
     member.default_split = "ask"
     member.calendar_enabled = True
+    member.split_notifications = True
     clear_email(member)
     audit.record(db, None, "me.delete", family_id=family_id, entity_type="member",
                  entity_id=member_id, summary="Персональные данные участника удалены")
@@ -173,7 +185,8 @@ async def delete_data(db: AsyncSession, member: Member) -> None:
 
 def preferences_out(member: Member) -> PreferencesOut:
     return PreferencesOut(debt_reminder_threshold=kop_to_amount(member.debt_reminder_threshold_kop),
-                          default_split=member.default_split, calendar_enabled=member.calendar_enabled)
+                          default_split=member.default_split, calendar_enabled=member.calendar_enabled,
+                          split_notifications=member.split_notifications)
 
 
 async def set_preferences(db: AsyncSession, member: Member, body: PreferencesIn) -> PreferencesOut:
@@ -185,6 +198,8 @@ async def set_preferences(db: AsyncSession, member: Member, body: PreferencesIn)
         member.default_split = body.default_split
     if body.calendar_enabled is not None:
         member.calendar_enabled = body.calendar_enabled
+    if body.split_notifications is not None:
+        member.split_notifications = body.split_notifications
     await db.commit()
     return preferences_out(member)
 

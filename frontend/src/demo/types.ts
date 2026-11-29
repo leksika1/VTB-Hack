@@ -83,6 +83,8 @@ export interface DemoAccountContribution {
   date: string;
   createdAt: number;
   goalContributionId?: string | null;
+  source?: 'manual' | 'auto_topup';
+  autoTopupRuleId?: string | null;
 }
 
 export interface DemoGoal {
@@ -169,6 +171,7 @@ export interface DemoState {
     debtReminderThresholdKop: number;
     defaultSplit: 'equal' | 'none' | 'ask';
     calendarEnabled: boolean;
+    splitNotifications?: boolean;
   }>;
   sequence: number;
 }

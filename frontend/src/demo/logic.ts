@@ -144,6 +144,8 @@ export function contributionOut(contribution: DemoAccountContribution): AccountC
     amount: rubles(contribution.amountKop),
     date: contribution.date,
     createdAt: contribution.createdAt,
+    source: contribution.source ?? 'manual',
+    autoTopupRuleId: contribution.autoTopupRuleId ?? null,
   };
 }
 

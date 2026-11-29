@@ -29,6 +29,13 @@ import {
   rubles,
 } from './logic';
 import { getDemoState, saveDemoState } from './storage';
+import {
+  demoSplitNotificationsEnabled,
+  handleDemoAutoTopup,
+  isDemoAutoTopupPath,
+  notifyDemoSplitExpense,
+  runDueDemoAutoTopups,
+} from './autotopup';
 import { demoCategoryKeys, handleCategoryRequest, isDemoCategory } from './categories';
 import {
   dismissImportRow,
@@ -60,6 +67,7 @@ type Body = Record<string, unknown>;
 export async function handleLocalDemo(method: DemoMethod, rawPath: string, rawBody?: unknown): Promise<unknown> {
   // Work on a snapshot so a validation error cannot leave a half-applied mutation in memory.
   const state = structuredClone(getDemoState());
+  runDueDemoAutoTopups(state);
   normalizeLegacyPaymentMethods(state);
   refreshDebtReminders(state);
   const body = isRecord(rawBody) ? rawBody : {};
@@ -134,6 +142,7 @@ export async function handleLocalDemo(method: DemoMethod, rawPath: string, rawBo
   } else if (method === 'GET' && path === '/account/contributions') {
     result = state.accountContributions.map(contributionOut);
   } else if (method === 'POST' && path === '/account/contributions') result = addAccountContribution(state, numberValue(body.amount));
+  else if (isDemoAutoTopupPath(path)) result = handleDemoAutoTopup(state, method, path, body);
   else if (method === 'GET' && path === '/account/summary') result = accountSummary(state, monthParam(url));
   else if (method === 'GET' && path === '/analytics') {
     const count = Math.min(Math.max(Number(url.searchParams.get('months') ?? 6), 1), 24);
@@ -208,6 +217,7 @@ function getMe(state: DemoState) {
     debtReminderThreshold: rubles(preferences.debtReminderThresholdKop),
     defaultSplit: preferences.defaultSplit,
     calendarEnabled: preferences.calendarEnabled,
+    splitNotifications: demoSplitNotificationsEnabled(state),
     pdConsentAt: Date.now() - 30 * 86_400_000,
     pdConsentVersion: '2026-11-29',
   };
@@ -281,18 +291,19 @@ function recordDemoAudit(state: DemoState, method: DemoMethod, path: string, res
 
 function preferencesOut(state: DemoState) {
   const preferences = state.preferences[state.currentUserId] ?? {
-    debtReminderThresholdKop: 100_000, defaultSplit: 'ask' as const, calendarEnabled: true,
+    debtReminderThresholdKop: 100_000, defaultSplit: 'ask' as const, calendarEnabled: true, splitNotifications: true,
   };
   return {
     debtReminderThreshold: rubles(preferences.debtReminderThresholdKop),
     defaultSplit: preferences.defaultSplit,
     calendarEnabled: preferences.calendarEnabled,
+    splitNotifications: demoSplitNotificationsEnabled(state),
   };
 }
 
 function savePreferences(state: DemoState, body: Body) {
   const preferences = state.preferences[state.currentUserId] ?? {
-    debtReminderThresholdKop: 100_000, defaultSplit: 'ask' as const, calendarEnabled: true,
+    debtReminderThresholdKop: 100_000, defaultSplit: 'ask' as const, calendarEnabled: true, splitNotifications: true,
   };
   if (body.debtReminderThreshold !== undefined) {
     preferences.debtReminderThresholdKop = amountKop(body.debtReminderThreshold, 'debtReminderThreshold', true);
@@ -302,6 +313,9 @@ function savePreferences(state: DemoState, body: Body) {
     preferences.defaultSplit = body.defaultSplit as typeof preferences.defaultSplit;
   }
   if (body.calendarEnabled !== undefined) preferences.calendarEnabled = booleanValue(body.calendarEnabled);
+  if (body.splitNotifications !== undefined) {
+    preferences.splitNotifications = booleanValue(body.splitNotifications);
+  }
   state.preferences[state.currentUserId] = preferences;
   refreshDebtReminders(state);
   return preferencesOut(state);
@@ -398,6 +412,7 @@ function saveExpense(state: DemoState, id: string | null, body: Body) {
       : split.mode === 'none' ? 'shared_common' : 'shared_split';
   }
   if (!existing) state.expenses.push(expense);
+  notifyDemoSplitExpense(state, expense, Boolean(existing));
   refreshDebtReminders(state);
   return expenseOut(state, expense);
 }

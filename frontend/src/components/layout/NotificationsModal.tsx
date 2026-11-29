@@ -82,6 +82,15 @@ export function NotificationsModal() {
       if (paymentId) openModal({ type: 'paymentDetails', paymentId });
       return;
     }
+    if (notification.kind === 'split_expense') {
+      const expenseId = stringData(notification, 'expenseId');
+      if (expenseId) {
+        closeModal();
+        setTab('records');
+        openModal({ type: 'expenseDetails', expenseId });
+      }
+      return;
+    }
     if (notification.kind === 'member_join_request') {
       closeModal();
       setTab('family');
@@ -160,6 +169,7 @@ const PAYMENT_KINDS = new Set(['autopay_limit', 'autopay_shortage', 'payment_due
 function notificationAction(notification: AppNotification): string | null {
   if (notification.kind === 'debt_reminder') return 'Пополнить';
   if (PAYMENT_KINDS.has(notification.kind) && stringData(notification, 'paymentId')) return 'Открыть платёж';
+  if (notification.kind === 'split_expense' && stringData(notification, 'expenseId')) return 'Открыть трату';
   if (notification.kind === 'member_join_request') return 'Открыть';
   return null;
 }
