@@ -29,13 +29,13 @@ export function RecordsPage() {
         <Card className="p-5">
           <SectionHeader title="Добавить запись" />
           <div className="grid grid-cols-2 gap-2 lg:grid-cols-4">
-            <Button icon={<Plus size={18} />} className="min-w-0 max-sm:px-2!"
+            <Button icon={<Plus size={18} />} className="records-action min-w-0 max-sm:px-2!"
               onClick={() => openModal({ type: 'expenseForm' })}>Добавить покупку</Button>
-            <Button variant="secondary" icon={<Calendar size={18} />} className="min-w-0 max-sm:!px-2"
+            <Button variant="secondary" icon={<Calendar size={18} />} className="records-action min-w-0 max-sm:!px-2"
               onClick={() => openModal({ type: 'paymentForm' })}>Добавить платёж</Button>
-            <Button variant="secondary" className="min-w-0 max-sm:!px-2"
+            <Button variant="secondary" className="records-action min-w-0 max-sm:!px-2"
               onClick={() => document.getElementById('records-csv-import')?.click()}>Импорт CSV</Button>
-            <Button variant="secondary" className="min-w-0 max-sm:!px-2"
+            <Button variant="secondary" className="records-action min-w-0 max-sm:!px-2"
               onClick={() => document.getElementById('records-card-purchases')?.scrollIntoView({ behavior: 'smooth', block: 'start' })}>
               Покупки по карте ВТБ
             </Button>

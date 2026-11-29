@@ -218,12 +218,20 @@ input[type='number']::-webkit-inner-spin-button {
   to { opacity: 1; transform: none; }
 }
 @keyframes tab-in {
-  from { opacity: 0; transform: translateY(12px); }
+  from { opacity: 0; transform: translateY(6px); }
   to { opacity: 1; transform: none; }
 }
 @keyframes sheet-in {
-  from { opacity: 0; transform: translateY(24px); }
+  from { opacity: 0; transform: translateY(12px); }
   to { opacity: 1; transform: none; }
+}
+@keyframes dialog-in {
+  from { opacity: 0; transform: translate(-50%, calc(-50% + 8px)) scale(0.985); }
+  to { opacity: 1; transform: translate(-50%, -50%) scale(1); }
+}
+@keyframes overlay-in {
+  from { opacity: 0; }
+  to { opacity: 1; }
 }
 
 @keyframes toast-out {
@@ -231,18 +239,18 @@ input[type='number']::-webkit-inner-spin-button {
   to { opacity: 0; transform: translateY(12px) scale(0.96); }
 }
 /* Month carousel: incoming slide enters from the side it was navigated to, outgoing leaves the other way */
-@keyframes slide-in-next { from { transform: translateX(calc(100% + 1.5rem)); } to { transform: none; } }
-@keyframes slide-in-prev { from { transform: translateX(calc(-100% - 1.5rem)); } to { transform: none; } }
-@keyframes slide-out-next { from { transform: none; } to { transform: translateX(calc(-100% - 1.5rem)); } }
-@keyframes slide-out-prev { from { transform: none; } to { transform: translateX(calc(100% + 1.5rem)); } }
+@keyframes slide-in-next { from { opacity: .7; transform: translateX(8px); } to { opacity: 1; transform: none; } }
+@keyframes slide-in-prev { from { opacity: .7; transform: translateX(-8px); } to { opacity: 1; transform: none; } }
+@keyframes slide-out-next { from { opacity: 1; transform: none; } to { opacity: 0; transform: translateX(-8px); } }
+@keyframes slide-out-prev { from { opacity: 1; transform: none; } to { opacity: 0; transform: translateX(8px); } }
 
 :root {
-  --ease-out: cubic-bezier(0.16, 1, 0.3, 1);
+  --ease-out: cubic-bezier(0.2, 0, 0, 1);
   --ease-in-out: cubic-bezier(0.42, 0, 0.58, 1);
-  --dur-exit: 200ms;
-  --dur-carousel: 700ms;
-  --dur-month: 400ms;
-  --dur-tab: 300ms;
+  --dur-exit: 240ms;
+  --dur-carousel: 220ms;
+  --dur-month: 220ms;
+  --dur-tab: 200ms;
   --dur-theme: 450ms;
 }
 
@@ -254,7 +262,7 @@ input[type='number']::-webkit-inner-spin-button {
   animation-timing-function: var(--ease-in-out);
 }
 
-.animate-fade-in { animation: fade-in 0.28s var(--ease-out) both; }
+.animate-fade-in { animation: fade-in 200ms var(--ease-out) both; }
 .animate-tab-in { animation: tab-in var(--dur-tab) var(--ease-out) both; }
 .animate-toast-out { animation: toast-out var(--dur-exit) ease-in both; }
 
@@ -277,9 +285,9 @@ input[type='number']::-webkit-inner-spin-button {
 }
 
 /* Bottom sheet on phones, scaling dialog from sm up */
-.animate-sheet-in { animation: sheet-in 0.32s var(--ease-out) both; }
+.animate-sheet-in { animation: sheet-in 240ms var(--ease-out) both; }
 @media (min-width: 40rem) {
-  .animate-sheet-in { animation-name: dialog-in; animation-duration: 0.26s; }
+  .animate-sheet-in { animation-name: dialog-in; }
 }
 
 .animate-slide-in-next { animation: slide-in-next var(--dur-carousel) var(--ease-in-out) both; }
@@ -287,8 +295,8 @@ input[type='number']::-webkit-inner-spin-button {
 .animate-slide-out-next { animation: slide-out-next var(--dur-carousel) var(--ease-in-out) both; }
 .animate-slide-out-prev { animation: slide-out-prev var(--dur-carousel) var(--ease-in-out) both; }
 
-@keyframes label-next { from { opacity: 0; transform: translateX(16px); } to { opacity: 1; transform: none; } }
-@keyframes label-prev { from { opacity: 0; transform: translateX(-16px); } to { opacity: 1; transform: none; } }
+@keyframes label-next { from { opacity: 0; transform: translateX(8px); } to { opacity: 1; transform: none; } }
+@keyframes label-prev { from { opacity: 0; transform: translateX(-8px); } to { opacity: 1; transform: none; } }
 .animate-label-next { animation: label-next var(--dur-month) var(--ease-in-out) both; }
 .animate-label-prev { animation: label-prev var(--dur-month) var(--ease-in-out) both; }
 /* Content that changes with the viewed month */
@@ -337,6 +345,11 @@ input[type='number']::-webkit-inner-spin-button {
   *::after {
     animation-duration: 0.01ms !important;
     transition-duration: 0.01ms !important;
+  }
+  ::view-transition-group(*),
+  ::view-transition-old(*),
+  ::view-transition-new(*) {
+    animation-duration: 0.01ms !important;
   }
 }
 
@@ -388,9 +401,14 @@ input[type='number']::-webkit-inner-spin-button {
   font-size: 20px !important;
   font-weight: 700 !important;
   line-height: 1.3 !important;
+  overflow-wrap: anywhere;
   padding-right: 56px !important;
   padding-left: 24px !important;
+  white-space: normal;
 }
+
+.app-modal-overlay { animation: overlay-in 240ms var(--ease-out) both; }
+.app-modal { animation: dialog-in 240ms var(--ease-out) both; }
 
 .app-toast {
   border-radius: 16px !important;
@@ -460,6 +478,26 @@ input[type='number']::-webkit-inner-spin-button {
 .app-button,
 .app-icon-button {
   border-radius: 16px !important;
+}
+
+/* Header controls respond to touch without retaining a mouse/touch focus halo. */
+.header-actions .app-icon-button,
+.profile-trigger {
+  transition: background-color 120ms ease-out, transform 120ms ease-out;
+}
+.header-actions .app-icon-button:focus:not(:focus-visible),
+.profile-trigger:focus:not(:focus-visible) {
+  outline: none !important;
+  box-shadow: none !important;
+}
+.header-actions .app-icon-button:focus-visible,
+.profile-trigger:focus-visible {
+  outline: 2px solid var(--focus) !important;
+  outline-offset: 2px !important;
+}
+.header-actions .app-icon-button:active,
+.profile-trigger:active {
+  transform: scale(.96);
 }
 
 .app-card {
@@ -557,6 +595,31 @@ input[type='number']::-webkit-inner-spin-button {
 .notification-button { color: var(--ink) !important; background: var(--surface-muted) !important; }
 .profile-trigger { min-height: 44px; }
 .profile-panel { border: 0 !important; border-radius: 24px !important; }
+.profile-menu-item {
+  min-height: 48px !important;
+  height: auto !important;
+  padding: 10px 12px !important;
+  color: var(--ink) !important;
+  font-size: 15px !important;
+  font-weight: 500 !important;
+  line-height: 1.3 !important;
+  text-align: left !important;
+  white-space: normal !important;
+}
+.profile-menu-item > div {
+  height: auto !important;
+  max-width: 100% !important;
+  align-items: center !important;
+}
+.profile-menu-item > div > div {
+  min-width: 0;
+  overflow-wrap: anywhere;
+  text-align: left;
+  white-space: normal !important;
+}
+.profile-menu-item svg,
+.profile-menu-item svg * { color: currentColor !important; }
+.profile-menu-danger { color: var(--danger) !important; }
 
 .app-main {
   padding-inline: 40px;
@@ -992,6 +1055,21 @@ input[type='number']::-webkit-inner-spin-button {
   border-radius: var(--radius-control);
   background: var(--surface-muted);
 }
+
+/* Admiral button labels are nowrap by default; these compact tiles need two lines at 360px. */
+@media (max-width: 639px) {
+  .records-action { min-height: 52px !important; }
+  .records-action > div {
+    height: auto !important;
+    max-width: 100% !important;
+    justify-content: center !important;
+  }
+  .records-action > div > div {
+    overflow-wrap: anywhere;
+    text-align: center;
+    white-space: normal !important;
+  }
+}
 .invite-value { padding: 12px 14px; color: var(--ink-2); font-size: 14px; }
 .invite-code {
   min-width: 150px;
@@ -1108,7 +1186,10 @@ input[type='number']::-webkit-inner-spin-button {
   .section-header .app-button { min-height: 44px; }
   .choice-chip { min-height: 44px !important; }
   .app-modal-title { padding-left: 24px !important; }
-  .app-modal { padding-top: 30px !important; }
+  .app-modal {
+    padding-top: 30px !important;
+    animation-name: sheet-in;
+  }
   .app-modal::before {
     content: '';
     position: absolute;
@@ -1352,7 +1433,7 @@ input[type='number']::-webkit-inner-spin-button {
 
 @media (max-width: 640px) {
   .app-header-inner { padding-inline: 16px; }
-  .app-main { padding-inline: 16px; }
+  .app-main { overflow-x: clip; padding-inline: 16px; }
   .mobile-greeting { min-width: 0; }
   .mobile-greeting-copy span:first-child { font-size: 15px; font-weight: 600; }
   .mobile-greeting-copy span:last-child { font-weight: 400; }

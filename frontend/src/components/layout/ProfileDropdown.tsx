@@ -137,13 +137,13 @@ function ProfileMenu({ id, onSettings, onAccess, onSignOut }: {
   return (
     <div id={id} role="menu" aria-label="Меню профиля" inert={closing}
       className={`profile-panel absolute right-0 top-full z-20 mt-2 w-72 max-w-[calc(100vw-2rem)] rounded-card border border-line bg-surface p-2 shadow-[var(--shadow-pop)] ${closing ? 'profile-panel-out' : ''}`}>
-      <Button role="menuitem" variant="ghost" fullWidth className="!justify-start" icon={<Settings size={18} />} onClick={onSettings}>
+      <Button role="menuitem" variant="ghost" fullWidth className="profile-menu-item !justify-start" icon={<Settings size={18} />} onClick={onSettings}>
         Настройки
       </Button>
-      <Button role="menuitem" variant="ghost" fullWidth className="!justify-start" icon={<Eye size={18} />} onClick={onAccess}>
+      <Button role="menuitem" variant="ghost" fullWidth className="profile-menu-item !justify-start" icon={<Eye size={18} />} onClick={onAccess}>
         Доступ к семейному бюджету
       </Button>
-      <Button role="menuitem" variant="ghost" fullWidth className="!justify-start" icon={<LogOut size={18} />} onClick={onSignOut}>
+      <Button role="menuitem" variant="ghost" fullWidth className="profile-menu-item profile-menu-danger !justify-start" icon={<LogOut size={18} />} onClick={onSignOut}>
         Выйти
       </Button>
     </div>
