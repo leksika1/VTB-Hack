@@ -2,6 +2,7 @@
 import math
 import re
 import unicodedata
+import uuid
 from datetime import date
 
 from .errors import ValidationFailed
@@ -70,6 +71,30 @@ def check_category(value: str, field: str = "category") -> str:
     if value not in CATEGORIES:
         raise ValidationFailed("Выберите категорию", field)
     return value
+
+
+async def validate_category(db, family_id: str, value: str, field: str = "category") -> str:
+    """Встроенный ключ либо существующая пользовательская категория именно этой семьи."""
+    if value in CATEGORIES:
+        return value
+    if not isinstance(value, str) or not value.startswith("custom:"):
+        raise ValidationFailed("Выберите категорию", field)
+    try:
+        category_id = str(uuid.UUID(value.removeprefix("custom:")))
+    except (ValueError, AttributeError):
+        raise ValidationFailed("Выберите категорию", field) from None
+
+    # Локальные импорты не создают цикл models -> validation -> models.
+    from sqlalchemy import select
+    from .models import FamilyCategory
+
+    exists = await db.scalar(select(FamilyCategory.id).where(
+        FamilyCategory.id == category_id,
+        FamilyCategory.family_id == family_id,
+    ))
+    if exists is None:
+        raise ValidationFailed("Категория не найдена в вашей семье", field)
+    return f"custom:{category_id}"
 
 
 def check_month_key(value: str, field: str = "monthKey") -> str:

@@ -159,7 +159,7 @@ class Payment(Base):
     family_id: Mapped[str] = mapped_column(ForeignKey("families.id", ondelete="CASCADE"))
     title: Mapped[str] = mapped_column(String(120))
     amount_kop: Mapped[int] = mapped_column(BigInteger)
-    category: Mapped[str] = mapped_column(String(16))
+    category: Mapped[str] = mapped_column(String(64))
     due_date: Mapped[date] = mapped_column(Date)
     status: Mapped[str] = mapped_column(String(16), default="upcoming")  # upcoming | paid
     author_id: Mapped[str | None] = mapped_column(ForeignKey("members.id", ondelete="SET NULL"))
@@ -204,7 +204,7 @@ class Expense(Base):
     family_id: Mapped[str] = mapped_column(ForeignKey("families.id", ondelete="CASCADE"))
     title: Mapped[str] = mapped_column(String(120))
     amount_kop: Mapped[int] = mapped_column(BigInteger)
-    category: Mapped[str] = mapped_column(String(16))
+    category: Mapped[str] = mapped_column(String(64))
     date: Mapped[date] = mapped_column(Date)
     # Кто внёс запись (не обязательно тот, кто платил)
     author_id: Mapped[str | None] = mapped_column(ForeignKey("members.id", ondelete="SET NULL"))
@@ -352,7 +352,7 @@ class ImportRow(Base):
     amount_kop: Mapped[int | None] = mapped_column(BigInteger, default=None)
     description: Mapped[str] = mapped_column(String(120), default="")
     mcc: Mapped[str | None] = mapped_column(String(4), default=None)
-    suggested_category: Mapped[str] = mapped_column(String(16), default="other")
+    suggested_category: Mapped[str] = mapped_column(String(64), default="other")
     fingerprint: Mapped[str | None] = mapped_column(String(64), default=None)
     duplicate: Mapped[bool] = mapped_column(default=False)
     error: Mapped[str | None] = mapped_column(String(120), default=None)
@@ -366,7 +366,7 @@ class CategoryRule(Base):
 
     family_id: Mapped[str] = mapped_column(ForeignKey("families.id", ondelete="CASCADE"), primary_key=True)
     pattern: Mapped[str] = mapped_column(String(120), primary_key=True)
-    category: Mapped[str] = mapped_column(String(16))
+    category: Mapped[str] = mapped_column(String(64))
     updated_at: Mapped[int] = mapped_column(BigInteger, default=now_ms, onupdate=now_ms)
 
 
@@ -399,3 +399,19 @@ class AuditEvent(Base):
     created_at: Mapped[int] = mapped_column(BigInteger, default=now_ms, index=True)
 
     actor: Mapped[Member | None] = relationship(lazy="joined", foreign_keys=[actor_id])
+
+
+class FamilyCategory(Base):
+    """Пользовательская категория, общая для всех активных участников семьи."""
+
+    __tablename__ = "family_categories"
+    __table_args__ = (
+        Index("uq_family_categories_family_name_ci", "family_id", text("lower(name)"), unique=True),
+    )
+
+    id: Mapped[str] = mapped_column(String(36), primary_key=True, default=new_id)
+    family_id: Mapped[str] = mapped_column(ForeignKey("families.id", ondelete="CASCADE"), index=True)
+    name: Mapped[str] = mapped_column(String(30))
+    color: Mapped[str] = mapped_column(String(7))
+    created_by: Mapped[str | None] = mapped_column(ForeignKey("members.id", ondelete="SET NULL"), default=None)
+    created_at: Mapped[int] = mapped_column(BigInteger, default=now_ms)
