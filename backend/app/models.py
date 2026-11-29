@@ -62,6 +62,7 @@ class Member(Base):
     )
     default_split: Mapped[str] = mapped_column(String(8), default="ask", server_default="ask")
     calendar_enabled: Mapped[bool] = mapped_column(default=True, server_default=text("true"))
+    split_notifications: Mapped[bool] = mapped_column(default=True, server_default=text("true"))
     # E-mail для уведомлений (docs/FEATURES.md §9): только подтверждённый получает письма.
     # Код подтверждения хранится хешем; при выходе из семьи всё стирается
     email: Mapped[str | None] = mapped_column(String(254), default=None)
@@ -230,12 +231,19 @@ class Expense(Base):
 
 class AccountContribution(Base):
     __tablename__ = "account_contributions"
+    __table_args__ = (
+        UniqueConstraint("auto_topup_rule_id", "date", name="uq_account_contributions_auto_topup_run"),
+    )
 
     id: Mapped[str] = mapped_column(String(36), primary_key=True, default=new_id)
     family_id: Mapped[str] = mapped_column(ForeignKey("families.id", ondelete="CASCADE"), index=True)
     member_id: Mapped[str | None] = mapped_column(ForeignKey("members.id", ondelete="SET NULL"))
     goal_contribution_id: Mapped[str | None] = mapped_column(
         ForeignKey("goal_contributions.id", ondelete="CASCADE"), unique=True, default=None
+    )
+    source: Mapped[str] = mapped_column(String(20), default="manual", server_default="manual")
+    auto_topup_rule_id: Mapped[str | None] = mapped_column(
+        ForeignKey("auto_topup_rules.id", ondelete="SET NULL"), default=None
     )
     amount_kop: Mapped[int] = mapped_column(BigInteger)
     date: Mapped[date] = mapped_column(Date)
@@ -399,3 +407,23 @@ class AuditEvent(Base):
     created_at: Mapped[int] = mapped_column(BigInteger, default=now_ms, index=True)
 
     actor: Mapped[Member | None] = relationship(lazy="joined", foreign_keys=[actor_id])
+
+
+class AutoTopupRule(Base):
+    """Регулярное пополнение общего счёта с эмулированной личной карты."""
+
+    __tablename__ = "auto_topup_rules"
+    __table_args__ = (Index("ix_auto_topup_rules_due", "enabled", "next_run_on"),)
+
+    id: Mapped[str] = mapped_column(String(36), primary_key=True, default=new_id)
+    family_id: Mapped[str] = mapped_column(ForeignKey("families.id", ondelete="CASCADE"), index=True)
+    member_id: Mapped[str] = mapped_column(ForeignKey("members.id", ondelete="CASCADE"), index=True)
+    amount_kop: Mapped[int] = mapped_column(BigInteger)
+    frequency: Mapped[str] = mapped_column(String(8))  # weekly | monthly
+    day_of_week: Mapped[int | None] = mapped_column(Integer, default=None)  # ISO: 1 — понедельник
+    day_of_month: Mapped[int | None] = mapped_column(Integer, default=None)  # 1–28
+    last_day: Mapped[bool] = mapped_column(default=False, server_default=text("false"))
+    enabled: Mapped[bool] = mapped_column(default=True, server_default=text("true"))
+    next_run_on: Mapped[date] = mapped_column(Date)
+    created_at: Mapped[int] = mapped_column(BigInteger, default=now_ms)
+    updated_at: Mapped[int] = mapped_column(BigInteger, default=now_ms, onupdate=now_ms)

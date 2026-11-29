@@ -162,7 +162,7 @@ def test_preferences_and_private_deduplicated_debt_reminder(api, new_client, nee
         )
         assert response.status_code == 200
         assert response.json() == {"debtReminderThreshold": 0, "defaultSplit": "equal",
-                                   "calendarEnabled": False}
+                                   "calendarEnabled": False, "splitNotifications": True}
     body = {"title": "Продукты", "amount": 2_000, "category": "food", "date": TODAY}
     owner.post("/api/expenses", body, idem=key())
     owner.post("/api/expenses", {**body, "title": "Ещё продукты"}, idem=key())

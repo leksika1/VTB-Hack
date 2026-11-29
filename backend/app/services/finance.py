@@ -221,6 +221,7 @@ async def create_expense(db: AsyncSession, member: Member, body: ExpenseIn) -> E
     db.add(expense)
     await db.flush()
     await db.refresh(expense, ["author"])
+    await notifications.split_expense_changed(db, expense, member)
     await notifications.check_category_limit(db, expense.family_id, expense.category,
                                              expense.date.strftime("%Y-%m"), member.id)
     await notifications.debt_reminders(db, expense.family_id)
@@ -266,6 +267,7 @@ async def update_expense(db: AsyncSession, member: Member, expense_id: str, body
     if body.paid_by is not None:
         expense.paid_by = await _payer(db, member, body.paid_by)
     await db.flush()
+    await notifications.split_expense_changed(db, expense, member, changed=True)
     await notifications.debt_reminders(db, expense.family_id)
     audit.record(db, member, "expense.update", entity_type="expense", entity_id=expense.id,
                  summary=f"Изменена покупка «{expense.title}» {_money(expense.amount_kop)}")

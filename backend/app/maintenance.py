@@ -89,6 +89,19 @@ async def autopay_once(session_factory=None) -> int:
     return paid
 
 
+async def auto_topup_once(session_factory=None) -> int:
+    """Пополнить общий счёт по наступившим правилам и разбудить клиенты затронутых семей."""
+    from . import realtime
+    from .services import autotopup
+
+    async with (session_factory or db.session)() as session:
+        result = await autotopup.run_due(session)
+        await session.commit()
+    for family_id in result.family_ids:
+        await realtime.publish(family_id, {"type": "changed", "by": "auto_topup"})
+    return result.created
+
+
 async def send_emails_periodically(interval: int) -> None:
     from .services import notifications
 
@@ -111,6 +124,7 @@ async def run_periodically(interval: int) -> None:
             removed["recurring_created"] = await extend_recurring_once()
             removed["payment_reminders"] = await payment_reminders_once()
             removed["autopay_paid"] = await autopay_once()
+            removed["auto_topups"] = await auto_topup_once()
             if any(removed.values()):
                 log.info("maintenance", extra={"extra_fields": removed})
         except asyncio.CancelledError:

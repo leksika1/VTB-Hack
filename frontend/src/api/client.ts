@@ -10,6 +10,7 @@ import { familyOut } from '../demo/logic';
 import { handleLocalDemo } from '../demo/localApi';
 import { clearDemoState, getDemoState, hasStoredLocalDemo } from '../demo/storage';
 import { LOCAL_DEMO_TOKEN } from '../demo/types';
+import { showNewSplitNotifications } from '../notifications/browserNotifications';
 import { safeHttpUrl } from '../utils/url';
 import { ApiError, SharedAccountShortageError } from './errors';
 import type {
@@ -436,6 +437,7 @@ export async function signOut(): Promise<void> {
 export async function switchDemoUser(userId: string): Promise<void> {
   const session = await request<SessionResponse>('/family/switch-user', { method: 'POST', body: { userId } });
   await startSession(session);
+  scheduleSplitNotificationCheck();
 }
 
 /** Re-read the family: used while waiting for approval */
@@ -997,3 +999,47 @@ export function errorMessage(error: unknown): string {
   if (error instanceof ApiError) return error.message;
   return 'Что-то пошло не так. Попробуйте ещё раз.';
 }
+
+/* ── Поток D: автопополнение и настройки уведомлений ── */
+
+export function getAutoTopups(): Promise<import('../types').AutoTopupRule[]> {
+  return request('/account/auto-topups');
+}
+
+export function createAutoTopup(input: import('../types').AutoTopupInput): Promise<import('../types').AutoTopupRule> {
+  return request('/account/auto-topups', { method: 'POST', body: input });
+}
+
+export function updateAutoTopup(
+  id: string,
+  input: Partial<import('../types').AutoTopupInput>,
+): Promise<import('../types').AutoTopupRule> {
+  return request(`/account/auto-topups/${encodeURIComponent(id)}`, { method: 'PATCH', body: input });
+}
+
+export function deleteAutoTopup(id: string): Promise<void> {
+  return request(`/account/auto-topups/${encodeURIComponent(id)}`, { method: 'DELETE' });
+}
+
+export function getPreferences(): Promise<import('../types').UserPreferences> {
+  return request('/me/preferences');
+}
+
+export function updatePreferences(
+  input: Partial<import('../types').UserPreferences>,
+): Promise<import('../types').UserPreferences> {
+  return request('/me/preferences', { method: 'PATCH', body: input });
+}
+
+let splitNotificationCheck: Promise<void> | null = null;
+
+function scheduleSplitNotificationCheck(): void {
+  if (!useFamilyStore.getState().hasSession || splitNotificationCheck) return;
+  splitNotificationCheck = listNotifications().then(showNewSplitNotifications).catch(() => {
+    // Уведомление дополняет синхронизацию данных и не должно ломать основной сценарий.
+  }).finally(() => {
+    splitNotificationCheck = null;
+  });
+}
+
+subscribeToDataChanges(scheduleSplitNotificationCheck);
