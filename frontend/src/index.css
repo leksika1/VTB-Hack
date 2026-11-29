@@ -1144,3 +1144,33 @@ input[type='number']::-webkit-inner-spin-button {
 
 .calendar-payment { background: var(--calendar-marker, var(--accent)); }
 .calendar-expense { background: var(--calendar-marker, var(--success)); }
+
+/* === Поток B: контрастный выбор участников и вариантов === */
+:root { --choice-chip-selected: var(--accent); }
+:root[data-theme='dark'] {
+  --choice-chip-selected: color-mix(in srgb, var(--accent) 72%, var(--surface-sunken));
+}
+.choice-chip {
+  border: 1px solid var(--line-strong) !important;
+  color: var(--ink) !important;
+  background: var(--surface) !important;
+}
+.choice-chip[aria-pressed='true'] {
+  border-color: var(--choice-chip-selected) !important;
+  color: var(--brand-ink) !important;
+  background: var(--choice-chip-selected) !important;
+  box-shadow: var(--selected-shadow);
+}
+.choice-chip[aria-pressed='true'] * {
+  color: inherit !important;
+}
+.choice-chip[aria-pressed='true'][aria-disabled='true'] {
+  opacity: 1 !important;
+}
+.choice-chip:not([aria-pressed='true']) {
+  background: var(--surface-muted) !important;
+}
+.choice-chip:focus-visible {
+  outline: 3px solid var(--focus) !important;
+  outline-offset: 2px;
+}

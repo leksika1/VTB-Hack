@@ -59,6 +59,12 @@ const manualLabels: Record<ManualPaymentMethod, string> = {
   uin: 'УИН',
 };
 
+const paymentMethodOptions: Array<{ value: PaymentMethod; label: string; hint: string }> = [
+  { value: 'autopay', label: 'Автоплатёж', hint: 'Поставщик выставит счёт, и платёж спишется сам.' },
+  { value: 'online', label: 'Онлайн-оплата', hint: 'Оплатите в приложении с общего семейного счёта.' },
+  { value: 'transfer', label: 'Вручную по реквизитам', hint: 'Переведите из своего банка и затем запишите оплату.' },
+];
+
 export function PaymentFormModal({ paymentId, prefill, planned }: PaymentFormModalProps) {
   const closeModal = useUIStore((state) => state.closeModal);
   const addToast = useUIStore((state) => state.addToast);
@@ -92,7 +98,7 @@ export function PaymentFormModal({ paymentId, prefill, planned }: PaymentFormMod
   const [splitInputs, setSplitInputs] = useState<Record<string, string>>(() => Object.fromEntries(
     Object.entries(existing?.splitShares ?? {}).map(([id, value]) => [id, String(value / 100)]),
   ));
-  const [paymentMethod, setPaymentMethod] = useState<PaymentMethod>(existing?.paymentMethod ?? 'manual');
+  const [paymentMethod, setPaymentMethod] = useState<PaymentMethod>(existing?.paymentMethod ?? 'online');
   const [providerCategory, setProviderCategory] = useState<ProviderCategory | ''>(existing?.providerCategory ?? '');
   const [autopayType, setAutopayType] = useState<AutopayType | ''>(existing?.autopayType ?? '');
   const [providerName, setProviderName] = useState(existing?.providerName ?? '');
@@ -213,7 +219,7 @@ export function PaymentFormModal({ paymentId, prefill, planned }: PaymentFormMod
 
   return (
     <Modal title={paymentId ? 'Изменить платёжку' : planned ? 'Запланировать покупку' : 'Добавить платёжку'}
-      description="Покупки и платёжки списываются с общего семейного счёта."
+      description="Выберите, как семья будет оплачивать этот платёж."
       onClose={closeModal} size="lg"
       footer={<div className="flex w-full items-center gap-3">
         {paymentId && <Button variant="secondary" size="lg" className="flex-1" icon={<DeleteIcon size={17} />}
@@ -281,9 +287,14 @@ export function PaymentFormModal({ paymentId, prefill, planned }: PaymentFormMod
 
         {!planned && <section className="space-y-3 border-t border-line pt-4">
           <h3 className="font-medium text-ink">Способ оплаты</h3>
-          <div className="flex flex-wrap gap-2">
-            <ChoiceChip selected={paymentMethod === 'autopay'} onClick={() => setPaymentMethod('autopay')}>Автоплатёж ВТБ</ChoiceChip>
-            <ChoiceChip selected={paymentMethod === 'manual'} onClick={() => setPaymentMethod('manual')}>Вручную по реквизитам</ChoiceChip>
+          <div className="grid gap-2 sm:grid-cols-3">
+            {paymentMethodOptions.map((option) => <div key={option.value}
+              className="rounded-control border border-line-strong bg-surface p-3">
+              <ChoiceChip selected={paymentMethod === option.value} onClick={() => setPaymentMethod(option.value)}>
+                {option.label}
+              </ChoiceChip>
+              <p className="mt-2 text-sm text-ink-2">{option.hint}</p>
+            </div>)}
           </div>
           {paymentMethod === 'autopay' ? <div className="space-y-3">
             {/* div, а не label: label перенаправляет клик на скрытый native select Admiral, и список сразу закрывается */}
@@ -317,7 +328,7 @@ export function PaymentFormModal({ paymentId, prefill, planned }: PaymentFormMod
                 onChange={(event) => setProviderIdentifier(event.target.value)} hint={`Укажите: ${selectedCatalog.identifier.label.toLowerCase()}`} />
               <AmountField label="Лимит суммы" value={limitAmount} onChange={(event) => setLimitAmount(event.target.value)}
                 hint="Если счёт больше — попросим подтвердить" />
-            </> : <p className="text-sm text-ink-2">Автоплатёж в ВТБ есть для ЖКУ, связи, интернета и штрафов ГИБДД. Для остального — «Вручную по реквизитам».</p>}
+            </> : <p className="text-sm text-ink-2">Автоплатёж доступен для ЖКУ, связи, интернета и штрафов. Для остальных платежей выберите онлайн-оплату или перевод вручную.</p>}
           </div> : <div className="space-y-3">
             <Field label="Получатель" value={recipient} onChange={(event) => setRecipient(event.target.value)} />
             <div className="block text-sm text-ink-2">

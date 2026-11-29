@@ -177,7 +177,7 @@ class Payment(Base):
     split_members: Mapped[list[str] | None] = mapped_column(JSON, default=None)
     split_shares: Mapped[dict[str, int] | None] = mapped_column(JSON, default=None)
     amount_mode: Mapped[str] = mapped_column(String(8), default="fixed", server_default="fixed")
-    payment_method: Mapped[str] = mapped_column(String(8), default="manual", server_default="manual")
+    payment_method: Mapped[str] = mapped_column(String(8), default="online", server_default="online")
     autopay_type: Mapped[str | None] = mapped_column(String(16), default=None)
     provider_category: Mapped[str | None] = mapped_column(String(20), default=None)
     provider_name: Mapped[str | None] = mapped_column(String(120), default=None)
@@ -357,6 +357,9 @@ class ImportRow(Base):
     duplicate: Mapped[bool] = mapped_column(default=False)
     error: Mapped[str | None] = mapped_column(String(120), default=None)
     expense_id: Mapped[str | None] = mapped_column(ForeignKey("expenses.id", ondelete="SET NULL"), default=None)
+    dismissed: Mapped[bool] = mapped_column(default=False, server_default=text("false"))
+    view_count: Mapped[int] = mapped_column(Integer, default=0, server_default=text("0"))
+    last_viewed_on: Mapped[date | None] = mapped_column(Date, default=None)
 
 
 class CategoryRule(Base):

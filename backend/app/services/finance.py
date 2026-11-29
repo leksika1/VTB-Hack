@@ -497,6 +497,9 @@ async def set_payment_paid(
     if payment is None:
         raise NotFound("Платёж не найден")
 
+    if from_shared_account and payment.payment_method == "transfer":
+        raise Conflict("Перевод по реквизитам оплачивается в своём банке — затем запишите оплату")
+
     if paid:
         if payment.status == "paid":
             return payment, None
@@ -522,6 +525,7 @@ async def set_payment_paid(
             # Вызов остаётся под семейной и платёжной блокировками.
             await payment_gateway().execute(BankPayment.of(payment))
         same_month = payment.due_date.strftime("%Y-%m") == today.strftime("%Y-%m")
+        personal_transfer = payment.payment_method == "transfer" and not from_shared_account
         expense = Expense(
             family_id=payment.family_id,
             title=payment.title,
@@ -531,8 +535,8 @@ async def set_payment_paid(
             author_id=member.id,
             paid_by=member.id,
             payment_id=payment.id,
-            account_mode=payment.account_mode,
-            source="shared", split_mode=payment.split_mode,
+            account_mode="personal_split" if personal_transfer else payment.account_mode,
+            source="personal" if personal_transfer else "shared", split_mode=payment.split_mode,
             split_members=payment.split_members, split_shares=payment.split_shares,
         )
         payment.status = "paid"
