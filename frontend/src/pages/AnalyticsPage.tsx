@@ -1,182 +1,175 @@
-import { useState } from 'react';
-import type { AnalyticsCategory, AnalyticsMonth, Payment } from '../types';
+import { Option, SegmentedControl, SegmentedControlItem, Select } from '@admiral-ds/react-ui';
+import { useId, useState } from 'react';
+import type { Payment } from '../types';
 import { useAnalytics } from '../hooks/useServerData';
+import { useDataStore } from '../store/dataStore';
 import { useUIStore } from '../store/uiStore';
-import { CATEGORIES } from '../utils/categories';
-import { formatBalance, formatCurrency } from '../utils/currency';
-import { formatMonthLower } from '../utils/date';
+import { formatMonthLower, todayISO } from '../utils/date';
 import { FamilyContributionsCard } from '../components/account/FamilyAccountCard';
 import { GoalsCard } from '../components/goals/GoalsCard';
 import { PaymentList } from '../components/payments/PaymentList';
-import { Button } from '../components/ui/Button';
+import { Button, IconButton } from '../components/ui/Button';
 import { Card, PageHeader, SectionHeader } from '../components/ui/Card';
-import { ChoiceChip } from '../components/ui/ChoiceChip';
 import { OperationsHistory } from '../components/expenses/OperationsHistory';
+import {
+  PeriodSpendingChart,
+  type AnalyticsChartView,
+  type AnalyticsPeriod,
+} from '../components/expenses/SpendingCharts';
 import { EmptyState, ErrorState, Skeleton } from '../components/ui/Feedback';
-import { Calendar, Refresh } from '../components/ui/icons';
-import { CategoryIcon, MonthSwitcher } from '../components/ui/Misc';
-import { ProgressBar } from '../components/ui/ProgressBar';
+import { BarChart, Calendar, ChartPie, ChevronLeft, ChevronRight, Refresh } from '../components/ui/icons';
+import { MonthSwitcher } from '../components/ui/Misc';
 
 export function AnalyticsPage() {
   const month = useUIStore((state) => state.monthKey);
+  const expenses = useDataStore((state) => state.expenses);
   const analytics = useAnalytics(month, 6);
+  const [period, setPeriod] = useState<AnalyticsPeriod>('month');
+  const [view, setView] = useState<AnalyticsChartView>('pie');
+  const [week, setWeek] = useState(todayISO);
+  const anchor = period === 'week' ? week : `${month}-15`;
 
   return (
     <>
-      <PageHeader title="Аналитика"><MonthSwitcher /></PageHeader>
+      <PageHeader title="Аналитика" />
 
-      {!analytics.data && analytics.loading && <AnalyticsSkeleton />}
-      {!analytics.data && analytics.error && (
-        <Card className="p-5">
-          <ErrorState message={analytics.error} retrying={analytics.loading}
-            onRetry={() => void analytics.refetch()} />
-        </Card>
-      )}
+      <div className="space-y-5">
+        <PeriodAnalyticsCard
+          expenses={expenses}
+          period={period}
+          view={view}
+          anchor={anchor}
+          week={week}
+          onPeriod={setPeriod}
+          onView={setView}
+          onWeek={setWeek}
+        />
 
-      {analytics.data && (
-        <div className="space-y-5">
-          {analytics.error && (
-            <Card className="flex flex-wrap items-center justify-between gap-3 px-4 py-3" tone="accent">
-              <p role="alert" className="text-sm text-ink">Не удалось обновить аналитику.</p>
-              <Button size="sm" variant="secondary" icon={<Refresh size={15} />}
-                loading={analytics.loading} onClick={() => void analytics.refetch()}>Повторить</Button>
-            </Card>
-          )}
-          <AnalyticsTrend month={month} series={analytics.data.series} />
-          <CategoriesCard month={month} categories={analytics.data.categories} />
-          <FamilyContributionsCard month={month} summary={analytics.data.account} detailed />
-          <PaymentsCard month={month} payments={analytics.data.payments} />
-          <GoalsCard />
-          <OperationsHistory showCharts={false} />
-        </div>
-      )}
+        {!analytics.data && analytics.loading && <AnalyticsSkeleton />}
+        {!analytics.data && analytics.error && (
+          <Card className="p-5">
+            <ErrorState message={analytics.error} retrying={analytics.loading}
+              onRetry={() => void analytics.refetch()} />
+          </Card>
+        )}
+
+        {analytics.data && (
+          <>
+            {analytics.error && (
+              <Card className="flex flex-wrap items-center justify-between gap-3 px-4 py-3" tone="accent">
+                <p role="alert" className="text-sm text-ink">Не удалось обновить сводные блоки аналитики.</p>
+                <Button size="sm" variant="secondary" icon={<Refresh size={15} />}
+                  loading={analytics.loading} onClick={() => void analytics.refetch()}>Повторить</Button>
+              </Card>
+            )}
+            <FamilyContributionsCard month={month} summary={analytics.data.account} detailed />
+            <PaymentsCard month={month} payments={analytics.data.payments} />
+            <GoalsCard />
+            <OperationsHistory showCharts={false} />
+          </>
+        )}
+      </div>
     </>
   );
 }
 
-function AnalyticsTrend({ month, series }: { month: string; series: AnalyticsMonth[] }) {
-  const setMonth = useUIStore((state) => state.setMonthKey);
-  const [metric, setMetric] = useState<'expenses' | 'accountBalance'>('expenses');
-  const selected = series.find((item) => item.month === month) ?? series.at(-1);
-  const selectedIndex = selected ? series.indexOf(selected) : -1;
-  const previous = selectedIndex > 0 ? series[selectedIndex - 1] : undefined;
-  const values = series.map((item) => item[metric]);
-  const minimum = Math.min(0, ...values);
-  const maximum = Math.max(0, ...values);
-  const range = maximum - minimum || 1;
-  const zero = ((0 - minimum) / range) * 100;
-  const change = metric === 'expenses' && selected && selected.expenseChangePercent !== null && previous
-    ? formatExpenseChange(selected.expenseChangePercent, previous.month)
-    : null;
-
+function PeriodAnalyticsCard({ expenses, period, view, anchor, week, onPeriod, onView, onWeek }: {
+  expenses: import('../types').Expense[];
+  period: AnalyticsPeriod;
+  view: AnalyticsChartView;
+  anchor: string;
+  week: string;
+  onPeriod: (period: AnalyticsPeriod) => void;
+  onView: (view: AnalyticsChartView) => void;
+  onWeek: (week: string) => void;
+}) {
   return (
-    <Card className="p-5">
-      <SectionHeader title="Динамика за 6 месяцев" action={
-        <div className="segmented-control flex flex-wrap gap-1" aria-label="Показатель графика">
-          <ChoiceChip dimension="s" selected={metric === 'expenses'} onClick={() => setMetric('expenses')}>Траты</ChoiceChip>
-          <ChoiceChip dimension="s" selected={metric === 'accountBalance'} onClick={() => setMetric('accountBalance')}>
-            Остаток на счёте
-          </ChoiceChip>
-        </div>
-      } />
-
-      {series.length === 0 ? (
-        <p className="py-8 text-center text-sm text-ink-2">За выбранный период данных нет.</p>
-      ) : (
-        <figure aria-label={metric === 'expenses' ? 'Траты за шесть месяцев' : 'Остаток на счёте за шесть месяцев'}>
-          <div className="relative pt-2">
-            <div className="pointer-events-none absolute inset-x-0 top-2 h-40" aria-hidden>
-              <span className="absolute inset-x-0 border-t border-line-strong" style={{ bottom: `${zero}%` }} />
-            </div>
-            <div className="relative grid grid-cols-6 gap-1 sm:gap-3">
-              {series.map((item) => {
-                const value = item[metric];
-                const active = item.month === month;
-                const height = Math.abs(value) / range * 100;
-                const bottom = value >= 0 ? zero : zero - height;
-                return (
-                  <button key={item.month} type="button" aria-pressed={active}
-                    aria-label={`${formatMonthLower(item.month)}: ${formatBalance(value)}`}
-                    onClick={() => setMonth(item.month)}
-                    className="min-w-0 rounded-control px-0.5 pb-2 text-center transition-colors hover:bg-surface-muted aria-pressed:bg-accent-soft focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent sm:px-2">
-                    <span className="relative block h-40" aria-hidden>
-                      {value !== 0 && (
-                        <span className="absolute inset-x-[24%] min-h-0.5 rounded-t-sm transition-[height,bottom,opacity] duration-300 sm:inset-x-[30%]"
-                          style={{
-                            height: `${height}%`,
-                            bottom: `${bottom}%`,
-                            background: 'var(--accent)',
-                            opacity: active ? 1 : 0.48,
-                          }} />
-                      )}
-                    </span>
-                    <span className={`mt-2 block truncate text-xs sm:text-sm ${active ? 'font-semibold text-ink' : 'text-ink-2'}`}>
-                      {shortMonth(item.month)}
-                    </span>
-                  </button>
-                );
-              })}
-            </div>
+    <Card className="p-4 sm:p-5">
+      <div className="flex flex-col gap-4">
+        <div className="flex flex-wrap items-start justify-between gap-3">
+          <div className="flex flex-wrap gap-3">
+            <PeriodSwitcher value={period} onChange={onPeriod} />
+            <PeriodSelector period={period} week={week} onWeek={onWeek} />
           </div>
-          {selected && (
-            <figcaption className="mt-3 flex flex-wrap items-baseline justify-between gap-2 rounded-control bg-surface-muted px-3 py-2">
-              <span className="text-sm text-ink-2">{formatMonthLower(selected.month)}</span>
-              <span className="font-semibold tabular text-ink">{formatBalance(selected[metric])}</span>
-              {change && (
-                <span className={`analytics-change-chip ${change.startsWith('+') ? 'is-negative' : 'is-positive'}`}>
-                  {change}
-                </span>
-              )}
-            </figcaption>
-          )}
-        </figure>
-      )}
+          <ChartSwitcher value={view} onChange={onView} />
+        </div>
+        <SectionHeader
+          title={view === 'pie' ? 'Расходы по категориям' : 'Расходы по датам'}
+          subtitle={periodSubtitle(period, anchor)}
+        />
+        <PeriodSpendingChart expenses={expenses} period={period} anchor={anchor} view={view} />
+      </div>
     </Card>
   );
 }
 
-function CategoriesCard({ month, categories }: { month: string; categories: AnalyticsCategory[] }) {
+const PERIODS: { value: AnalyticsPeriod; label: string }[] = [
+  { value: 'year', label: 'Год' },
+  { value: 'month', label: 'Месяц' },
+  { value: 'week', label: 'Неделя' },
+];
+
+function PeriodSwitcher({ value, onChange }: { value: AnalyticsPeriod; onChange: (period: AnalyticsPeriod) => void }) {
+  const name = useId();
   return (
-    <Card className="p-5">
-      <SectionHeader title="Категории" subtitle={`Траты за ${formatMonthLower(month)}`} />
-      {categories.length === 0 ? (
-        <p className="py-6 text-center text-sm text-ink-2">В этом месяце трат не было.</p>
-      ) : (
-        <>
-          <div className="category-segments mb-4" role="img"
-            aria-label={categories.map((category) => `${CATEGORIES[category.category].label} ${formatPercent(category.percent)}`).join(', ')}>
-            {categories.map((category) => (
-              <span key={category.category}
-                style={{ width: `${category.percent}%`, background: CATEGORIES[category.category].color }} />
-            ))}
-          </div>
-          <ul className="divide-y divide-line">
-            {categories.map((category) => {
-              const config = CATEGORIES[category.category];
-              return (
-                <li key={category.category} className="py-3 first:pt-0 last:pb-0">
-                  <div className="flex items-center gap-3">
-                    <CategoryIcon category={category.category} />
-                    <div className="min-w-0 flex-1">
-                      <div className="flex flex-wrap items-baseline justify-between gap-x-3 gap-y-1">
-                        <span className="font-medium text-ink">{config.label}</span>
-                        <span className="text-sm tabular text-ink-2">
-                          {formatCurrency(category.amount)} · {formatPercent(category.percent)}
-                        </span>
-                      </div>
-                      <div className="mt-2">
-                        <ProgressBar size="sm" value={category.percent} max={100}
-                          label={`${config.label}: ${formatPercent(category.percent)}`} />
-                      </div>
-                    </div>
-                  </div>
-                </li>
-              );
-            })}
-          </ul>
-        </>
-      )}
-    </Card>
+    <SegmentedControl dimension="s" appearance="filled" aria-label="Период аналитики">
+      {PERIODS.map((option) => (
+        <SegmentedControlItem key={option.value} name={name} value={option.value}
+          checked={value === option.value} onChange={() => onChange(option.value)}>
+          {option.label}
+        </SegmentedControlItem>
+      ))}
+    </SegmentedControl>
+  );
+}
+
+function ChartSwitcher({ value, onChange }: { value: AnalyticsChartView; onChange: (view: AnalyticsChartView) => void }) {
+  const name = useId();
+  return (
+    <SegmentedControl dimension="s" appearance="filled" aria-label="Тип диаграммы">
+      <SegmentedControlItem name={name} value="pie" checked={value === 'pie'}
+        iconStart={<ChartPie size={18} />} onChange={() => onChange('pie')}>
+        Круговая
+      </SegmentedControlItem>
+      <SegmentedControlItem name={name} value="bar" checked={value === 'bar'}
+        iconStart={<BarChart size={18} />} onChange={() => onChange('bar')}>
+        Столбцы
+      </SegmentedControlItem>
+    </SegmentedControl>
+  );
+}
+
+function PeriodSelector({ period, week, onWeek }: {
+  period: AnalyticsPeriod;
+  week: string;
+  onWeek: (week: string) => void;
+}) {
+  const month = useUIStore((state) => state.monthKey);
+  const setMonth = useUIStore((state) => state.setMonthKey);
+  const currentYear = Number(todayISO().slice(0, 4));
+
+  if (period === 'month') return <MonthSwitcher />;
+  if (period === 'year') {
+    const selectedYear = month.slice(0, 4);
+    return (
+      <Select dimension="s" aria-label="Год аналитики" value={selectedYear}
+        onChange={(event) => setMonth(`${event.target.value}-${month.slice(5, 7)}`)}>
+        {Array.from({ length: currentYear - 1999 }, (_, index) => String(currentYear - index)).map((year) => (
+          <Option key={year} value={year}>{year}</Option>
+        ))}
+      </Select>
+    );
+  }
+  return (
+    <div className="inline-flex min-h-11 items-center rounded-xl bg-surface-muted px-1" aria-label="Выбор недели">
+      <IconButton label="Предыдущая неделя" className="!size-10" onClick={() => onWeek(shiftDay(week, -7))}>
+        <ChevronLeft size={18} />
+      </IconButton>
+      <span className="min-w-32 px-2 text-center text-sm font-medium text-ink">{weekRangeLabel(week)}</span>
+      <IconButton label="Следующая неделя" className="!size-10" onClick={() => onWeek(shiftDay(week, 7))}>
+        <ChevronRight size={18} />
+      </IconButton>
+    </div>
   );
 }
 
@@ -193,9 +186,7 @@ function PaymentsCard({ month, payments }: { month: string; payments: Payment[] 
 
 function AnalyticsSkeleton() {
   return (
-    <div className="space-y-5" aria-label="Загрузка аналитики" aria-busy="true">
-      <Skeleton className="h-72 w-full rounded-[var(--radius-card)]" />
-      <Skeleton className="h-52 w-full rounded-[var(--radius-card)]" />
+    <div className="space-y-5" aria-label="Загрузка сводных блоков аналитики" aria-busy="true">
       <div className="grid gap-5 lg:grid-cols-2">
         <Skeleton className="h-48 w-full rounded-[var(--radius-card)]" />
         <Skeleton className="h-48 w-full rounded-[var(--radius-card)]" />
@@ -204,20 +195,35 @@ function AnalyticsSkeleton() {
   );
 }
 
-const SHORT_MONTHS = ['янв', 'фев', 'мар', 'апр', 'май', 'июн', 'июл', 'авг', 'сен', 'окт', 'ноя', 'дек'];
-const DATIVE_MONTHS = ['январю', 'февралю', 'марту', 'апрелю', 'маю', 'июню', 'июлю', 'августу', 'сентябрю', 'октябрю', 'ноябрю', 'декабрю'];
-const percent = new Intl.NumberFormat('ru-RU', { maximumFractionDigits: 1 });
-
-function shortMonth(month: string): string {
-  return SHORT_MONTHS[Number(month.slice(5, 7)) - 1];
+function periodSubtitle(period: AnalyticsPeriod, anchor: string): string {
+  if (period === 'year') return `${anchor.slice(0, 4)} год`;
+  if (period === 'month') return formatMonthLower(anchor.slice(0, 7));
+  return weekRangeLabel(anchor);
 }
 
-function formatPercent(value: number): string {
-  return `${percent.format(value)}%`;
+function weekRangeLabel(anchor: string): string {
+  const start = startOfWeek(anchor);
+  const end = shiftDay(start, 6);
+  const startDay = Number(start.slice(8, 10));
+  const endDay = Number(end.slice(8, 10));
+  const startMonth = Number(start.slice(5, 7));
+  const endMonth = Number(end.slice(5, 7));
+  if (startMonth === endMonth) return `${startDay}–${endDay} ${MONTHS_GENITIVE[endMonth - 1]}`;
+  return `${startDay} ${MONTHS_GENITIVE[startMonth - 1]} – ${endDay} ${MONTHS_GENITIVE[endMonth - 1]}`;
 }
 
-function formatExpenseChange(value: number, previousMonth: string): string {
-  const sign = value > 0 ? '+' : value < 0 ? '−' : '';
-  const month = DATIVE_MONTHS[Number(previousMonth.slice(5, 7)) - 1];
-  return `${sign}${formatPercent(Math.abs(value))} к ${month}`;
+function startOfWeek(iso: string): string {
+  const date = new Date(`${iso}T12:00:00Z`);
+  return shiftDay(iso, -((date.getUTCDay() + 6) % 7));
 }
+
+function shiftDay(iso: string, days: number): string {
+  const date = new Date(`${iso}T12:00:00Z`);
+  date.setUTCDate(date.getUTCDate() + days);
+  return date.toISOString().slice(0, 10);
+}
+
+const MONTHS_GENITIVE = [
+  'января', 'февраля', 'марта', 'апреля', 'мая', 'июня',
+  'июля', 'августа', 'сентября', 'октября', 'ноября', 'декабря',
+];

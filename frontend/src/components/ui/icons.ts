@@ -122,3 +122,23 @@ export const Undo = sized(SystemUndoOutline);
 export const PersonAdd = sized(SystemPersonAddOutline);
 export const Users = sized(SystemPeopleOutline);
 export const CloseIcon = sized(ServiceCloseOutline);
+
+/** Общий знак пользовательской категории, геометрия совместима с lucide Tag. */
+export const Tag: AppIcon = ({ size = 20, className = '', ...props }) => createElement(
+  'svg',
+  {
+    width: size,
+    height: size,
+    viewBox: '0 0 24 24',
+    fill: 'none',
+    stroke: 'currentColor',
+    strokeWidth: 2,
+    strokeLinecap: 'round',
+    strokeLinejoin: 'round',
+    'aria-hidden': props['aria-label'] ? undefined : true,
+    ...props,
+    className: `admiral-glyph ${className}`,
+  },
+  createElement('path', { d: 'M12.586 2.586A2 2 0 0 0 11.172 2H4a2 2 0 0 0-2 2v7.172a2 2 0 0 0 .586 1.414l8.704 8.704a2.426 2.426 0 0 0 3.42 0l6.42-6.42a2.426 2.426 0 0 0 0-3.42z' }),
+  createElement('circle', { cx: 7.5, cy: 7.5, r: 0.5, fill: 'currentColor' }),
+);

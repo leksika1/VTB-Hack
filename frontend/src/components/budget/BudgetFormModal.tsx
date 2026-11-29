@@ -15,6 +15,7 @@ import { Modal } from '../ui/Modal';
 import { AmountField, FormError } from '../ui/Field';
 import { Button, IconButton } from '../ui/Button';
 import { CategoryIcon } from '../ui/Misc';
+import { CategoryPicker } from '../ui/CategoryPicker';
 
 type PlanInputs = Record<ExpenseCategory, string>;
 
@@ -245,6 +246,16 @@ export function BudgetFormModal({ focus }: BudgetFormModalProps) {
             })}
           </ul>
         </fieldset>
+
+        <CategoryPicker
+          compact
+          creationOnly
+          label="Новая категория бюджета"
+          value={null}
+          onChange={(key) => {
+            if (key) setPlans((currentPlans) => ({ ...currentPlans, [key]: currentPlans[key] ?? '' }));
+          }}
+        />
 
         {save.error && !save.errorField && <FormError>{save.error}</FormError>}
       </form>

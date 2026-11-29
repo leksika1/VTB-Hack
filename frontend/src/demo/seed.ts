@@ -42,7 +42,7 @@ function payment(
     status: 'upcoming', expenseId: null, source: 'shared', splitMode: 'none', splitMembers: null,
     splitShares: null, accountMode: 'shared_common', amountMode: 'fixed', recurrence: 'once',
     recurrenceRule: null, recurring: false, seriesId: null, seriesSequence: null, seriesMonth: null,
-    paymentMethod: 'manual', autopayType: null, providerCategory: null, providerName: null,
+    paymentMethod: 'online', autopayType: null, providerCategory: null, providerName: null,
     providerIdentifier: null, limitAmountKop: null, paymentDetails: null, invoiceIssuedAt: null,
     ...extra,
   };
@@ -120,6 +120,11 @@ export function createDemoSeed(): DemoState {
       recipient: 'Онлайн-сервис', method: 'card', cardNumber: '4276000012345678', purpose: 'Годовая подписка',
     },
   });
+  const tutor = payment('demo-payment-tutor', 'Репетитор по английскому', 400_000, 'kids', relativeDay(today, 7), ninaId, {
+    splitMode: 'equal', splitMembers, accountMode: 'shared_split', paymentMethod: 'transfer', paymentDetails: {
+      recipient: 'Репетитор', method: 'sbp_phone', phone: '+7 900 000-00-00', purpose: 'Занятия Нины, декабрь',
+    },
+  });
 
   const state: DemoState = {
     schema: LOCAL_DEMO_SCHEMA,
@@ -177,6 +182,7 @@ export function createDemoSeed(): DemoState {
       kindergarten,
       osago,
       subscription,
+      tutor,
       nextSeriesPayment(internet, 'demo-payment-internet-next'),
       nextSeriesPayment(subscription, 'demo-payment-subscription-next'),
     ],

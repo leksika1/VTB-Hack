@@ -4,7 +4,7 @@ DTO API. Поля в camelCase и форма объектов совпадают
 """
 from typing import Literal
 
-from pydantic import BaseModel, ConfigDict, Field, StrictInt
+from pydantic import BaseModel, ConfigDict, Field, StrictInt, field_validator
 from pydantic.alias_generators import to_camel
 
 from . import models
@@ -113,13 +113,18 @@ class PaymentIn(Schema):
     split_mode: Literal["none", "equal", "shares"] = "none"
     split_members: list[str] | None = Field(default=None, max_length=50)
     split_shares: dict[str, StrictInt] | None = None
-    payment_method: Literal["autopay", "manual"] = "manual"
+    payment_method: Literal["autopay", "online", "transfer"] = "online"
     autopay_type: Literal["by_invoice", "by_date", "by_balance"] | None = None
     provider_category: Literal["housing", "mobile", "internet", "traffic_fines"] | None = None
     provider_name: str | None = Field(default=None, max_length=120)
     provider_identifier: str | None = Field(default=None, max_length=120)
     limit_amount: float | None = None
     payment_details: PaymentDetailsIn | None = None
+
+    @field_validator("payment_method", mode="before")
+    @classmethod
+    def normalize_legacy_payment_method(cls, value):
+        return "online" if value == "manual" else value
 
 
 class InvoiceIn(Schema):
@@ -303,7 +308,10 @@ class BudgetOut(Schema):
             family_id=b.family_id,
             month_key=b.month_key,
             total_amount=kop_to_amount(b.total_kop),
-            category_plans={c: kop_to_amount(b.category_plans_kop.get(c, 0)) for c in CATEGORIES},
+            category_plans={
+                **{c: kop_to_amount(b.category_plans_kop.get(c, 0)) for c in CATEGORIES},
+                **{c: kop_to_amount(value) for c, value in b.category_plans_kop.items() if c not in CATEGORIES},
+            },
             updated_at=b.updated_at,
         )
 
@@ -408,7 +416,7 @@ class PaymentOut(Schema):
             split_mode=p.split_mode,
             split_members=p.split_members,
             split_shares=p.split_shares,
-            payment_method=p.payment_method,
+            payment_method="online" if p.payment_method == "manual" else p.payment_method,
             autopay_type=p.autopay_type,
             provider_category=p.provider_category,
             provider_name=p.provider_name,
@@ -743,6 +751,9 @@ class ImportRowOut(Schema):
     duplicate: bool
     error: str | None
     expense_id: str | None
+    dismissed: bool
+    view_count: int
+    last_viewed_on: str | None
 
 
 class ImportOut(Schema):
@@ -762,17 +773,20 @@ class ImportOut(Schema):
     @classmethod
     def of(cls, i: models.StatementImport, with_rows: bool = False) -> "ImportOut":
         rows = i.rows
+        visible_rows = [row for row in rows if not row.dismissed]
         return cls(
             id=i.id, status=i.status, filename=i.filename, created_at=i.created_at, created_by=i.created_by,
-            total_rows=i.total_rows, spending_rows=len(rows), skipped_income=i.skipped_income,
-            duplicates=sum(r.duplicate for r in rows), errors=sum(r.error is not None for r in rows),
+            total_rows=i.total_rows, spending_rows=len(visible_rows), skipped_income=i.skipped_income,
+            duplicates=sum(r.duplicate for r in visible_rows), errors=sum(r.error is not None for r in visible_rows),
             imported=i.imported,
             rows=[ImportRowOut(
                 id=r.id, row_no=r.row_no, date=r.date.isoformat() if r.date else None,
                 amount=kop_to_amount(r.amount_kop) if r.amount_kop is not None else None,
                 description=r.description, mcc=r.mcc, suggested_category=r.suggested_category,
                 duplicate=r.duplicate, error=r.error, expense_id=r.expense_id,
-            ) for r in rows] if with_rows else None,
+                dismissed=r.dismissed, view_count=r.view_count,
+                last_viewed_on=r.last_viewed_on.isoformat() if r.last_viewed_on else None,
+            ) for r in visible_rows] if with_rows else None,
         )
 
 
@@ -865,3 +879,21 @@ class AutoTopupOut(Schema):
             next_run_on=rule.next_run_on.isoformat(), created_at=rule.created_at,
             updated_at=rule.updated_at,
         )
+
+
+# ── Поток C: семейные категории ──
+
+
+class CategoryCreateIn(Schema):
+    name: str = Field(max_length=100)
+
+
+class CategoryUpdateIn(Schema):
+    name: str = Field(max_length=100)
+
+
+class FamilyCategoryOut(Schema):
+    key: str
+    name: str
+    color: str
+    builtin: bool

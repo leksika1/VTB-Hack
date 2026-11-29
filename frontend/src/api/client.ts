@@ -12,6 +12,7 @@ import { clearDemoState, getDemoState, hasStoredLocalDemo } from '../demo/storag
 import { LOCAL_DEMO_TOKEN } from '../demo/types';
 import { showNewSplitNotifications } from '../notifications/browserNotifications';
 import { safeHttpUrl } from '../utils/url';
+import { addFamilyCategory, removeFamilyCategory, replaceFamilyCategories } from '../utils/categories';
 import { ApiError, SharedAccountShortageError } from './errors';
 import type {
   AccountContribution,
@@ -223,6 +224,8 @@ async function loadState(): Promise<void> {
   const state = await request<StateResponse>('/state');
   if (sessionEpoch !== epoch) return;
   const goals = state.family.pending ? [] : await request<Goal[]>('/goals');
+  if (sessionEpoch !== epoch) return;
+  await loadCategoryCatalog(!state.family.pending);
   if (sessionEpoch !== epoch) return;
   applyState(state);
   useDataStore.setState({ goals });
@@ -1043,3 +1046,61 @@ function scheduleSplitNotificationCheck(): void {
 }
 
 subscribeToDataChanges(scheduleSplitNotificationCheck);
+
+/* ── Поток C: семейные категории ── */
+
+async function loadCategoryCatalog(enabled: boolean): Promise<void> {
+  const definitions = enabled ? await request<import('../types').FamilyCategory[]>('/categories') : [];
+  replaceFamilyCategories(definitions);
+}
+
+export function listFamilyCategories(): Promise<import('../types').FamilyCategory[]> {
+  return request('/categories');
+}
+
+export async function createFamilyCategory(name: string): Promise<import('../types').FamilyCategory> {
+  const definition = await request<import('../types').FamilyCategory>('/categories', {
+    method: 'POST',
+    body: { name },
+  });
+  addFamilyCategory(definition);
+  return definition;
+}
+
+export async function renameFamilyCategory(id: string, name: string): Promise<import('../types').FamilyCategory> {
+  const definition = await request<import('../types').FamilyCategory>(`/categories/${encodeURIComponent(id)}`, {
+    method: 'PATCH',
+    body: { name },
+  });
+  addFamilyCategory(definition);
+  return definition;
+}
+
+export async function deleteFamilyCategory(key: import('../types').ExpenseCategory): Promise<void> {
+  const id = key.startsWith('custom:') ? key.slice('custom:'.length) : key;
+  await request<void>(`/categories/${encodeURIComponent(id)}`, { method: 'DELETE' });
+  removeFamilyCategory(key);
+  await refreshData().catch(() => {});
+}
+
+/** Скрыть предложение из черновика импорта; сервер запоминает выбор для следующих черновиков. */
+export function dismissPersonalPurchase(importId: string, lineId: string): Promise<PurchaseImport> {
+  return request(`/imports/${encodeURIComponent(importId)}/lines/${encodeURIComponent(lineId)}/dismiss`, {
+    method: 'POST',
+  });
+}
+
+/* === Поток A: подробности целей === */
+export interface GoalContribution {
+  id: string;
+  goalId: string;
+  memberId: string | null;
+  amount: number;
+  date: string;
+  createdAt: number;
+}
+
+/** История взносов в цель доступна одинаково для серверной и локальной демо-сессии. */
+export async function listGoalContributions(goalId: string): Promise<GoalContribution[]> {
+  return request<GoalContribution[]>(`/goals/${goalId}/contributions`);
+}

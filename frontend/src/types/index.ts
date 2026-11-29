@@ -1,6 +1,7 @@
 /* ── Domain types for the family finance tracker ── */
 
-export type ExpenseCategory = 'food' | 'housing' | 'transport' | 'kids' | 'other';
+export type BuiltinExpenseCategory = 'food' | 'housing' | 'transport' | 'kids' | 'other';
+export type ExpenseCategory = BuiltinExpenseCategory | `custom:${string}`;
 
 /** In v2 every confirmed person is an equal family member. */
 export type Role = 'member';
@@ -145,7 +146,7 @@ export type AmountMode = 'fixed' | 'invoice';
 export type RecurrenceFrequency = 'once' | 'weekly' | 'monthly' | 'quarterly' | 'yearly' | 'custom';
 export type RecurrenceUnit = 'days' | 'weeks' | 'months';
 export type RecurrenceEndMode = 'never' | 'date' | 'count';
-export type PaymentMethod = 'autopay' | 'manual';
+export type PaymentMethod = 'autopay' | 'online' | 'transfer';
 export type AutopayType = 'by_invoice' | 'by_date' | 'by_balance';
 export type ProviderCategory = 'housing' | 'mobile' | 'internet' | 'traffic_fines';
 export type ManualPaymentMethod = 'sbp_phone' | 'card' | 'bank_account' | 'uin';
@@ -361,4 +362,12 @@ export interface UserPreferences {
   defaultSplit: SplitMode | 'ask';
   calendarEnabled: boolean;
   splitNotifications: boolean;
+}
+
+/** Элемент общего семейного справочника категорий. */
+export interface FamilyCategory {
+  key: ExpenseCategory;
+  name: string;
+  color: string;
+  builtin: boolean;
 }

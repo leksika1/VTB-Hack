@@ -10,14 +10,9 @@ export const recurrenceLabels: Record<RecurrenceFrequency, string> = {
 };
 
 export function paymentMethodLabel(payment: Payment): string {
-  if (payment.paymentMethod === 'autopay') {
-    const type = payment.autopayType === 'by_invoice' ? 'по счёту'
-      : payment.autopayType === 'by_date' ? 'по дате' : 'по балансу';
-    return `Автоплатёж ${type}`;
-  }
-  const method = payment.paymentDetails?.method;
-  return `Вручную · ${method === 'sbp_phone' ? 'СБП' : method === 'card' ? 'карта'
-    : method === 'bank_account' ? 'счёт' : method === 'uin' ? 'УИН' : 'реквизиты'}`;
+  if (payment.paymentMethod === 'autopay') return 'Автоплатёж';
+  if (payment.paymentMethod === 'transfer') return 'Перевод вручную';
+  return 'Онлайн-оплата';
 }
 
 export const splitLabels: Record<SplitMode, string> = {

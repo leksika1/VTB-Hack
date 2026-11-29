@@ -56,11 +56,17 @@ def compute_forecast(
     days_left = days_in_month - days_passed
 
     plans = budget.category_plans_kop if budget else {}
-    variable = dict.fromkeys(CATEGORIES, 0)
-    fixed = dict.fromkeys(CATEGORIES, 0)
+    category_keys = list(dict.fromkeys((
+        *CATEGORIES,
+        *plans,
+        *(e.category for e in expenses),
+        *(p.category for p in payments),
+    )))
+    variable = dict.fromkeys(category_keys, 0)
+    fixed = dict.fromkeys(category_keys, 0)
     for e in expenses:
         (fixed if e.payment_id else variable)[e.category] += e.amount_kop
-    reserved = dict.fromkeys(CATEGORIES, 0)
+    reserved = dict.fromkeys(category_keys, 0)
     for p in payments:
         if p.status == "upcoming":
             reserved[p.category] += p.amount_kop
@@ -71,7 +77,7 @@ def compute_forecast(
         return variable_kop + round(variable_kop / days_passed * days_left)
 
     categories = []
-    for key in CATEGORIES:
+    for key in category_keys:
         projected = project(variable[key]) + fixed[key] + reserved[key]
         plan = plans.get(key, 0)
         status = "no-limit" if plan <= 0 else ("over" if projected > plan else "ok")

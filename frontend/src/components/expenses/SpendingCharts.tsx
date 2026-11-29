@@ -4,7 +4,7 @@ import { BarChart, ChartPie } from '../ui/icons';
 import type { Expense, ExpenseCategory } from '../../types';
 import { ALL_CATEGORIES, CATEGORIES } from '../../utils/categories';
 import { formatCurrency, sumAmounts } from '../../utils/currency';
-import { plural } from '../../utils/date';
+import { plural, todayISO } from '../../utils/date';
 import { Card } from '../ui/Card';
 
 type View = 'bar' | 'pie';
@@ -353,3 +353,323 @@ function DonutChart({ slices, total, active, onActive, selected, onToggle }: Cha
     </div>
   );
 }
+
+/* ── Аналитика выбранного периода: категории в кольце, даты в столбцах ── */
+
+export type AnalyticsPeriod = 'year' | 'month' | 'week';
+export type AnalyticsChartView = 'pie' | 'bar';
+
+interface PeriodSpendingChartProps {
+  expenses: Expense[];
+  period: AnalyticsPeriod;
+  anchor: string;
+  view: AnalyticsChartView;
+}
+
+interface DateBucket {
+  key: string;
+  label: string;
+  fullLabel: string;
+  start: string;
+  end: string;
+  amountKop: number;
+  current: boolean;
+}
+
+interface CategoryAmount {
+  key: ExpenseCategory;
+  amountKop: number;
+  percent: number;
+}
+
+export function PeriodSpendingChart({ expenses, period, anchor, view }: PeriodSpendingChartProps) {
+  const [activeBucket, setActiveBucket] = useState<number | null>(null);
+  const [activeCategory, setActiveCategory] = useState<ExpenseCategory | null>(null);
+  const bounds = useMemo(() => periodBounds(period, anchor), [period, anchor]);
+  const selected = useMemo(
+    () => expenses.filter((expense) => expense.date >= bounds.start && expense.date < bounds.end),
+    [expenses, bounds],
+  );
+  const totalKop = selected.reduce((sum, expense) => sum + Math.round(expense.amount * 100), 0);
+  const categories = useMemo(() => categoryAmounts(selected), [selected]);
+  const buckets = useMemo(() => dateBuckets(period, anchor, selected), [period, anchor, selected]);
+
+  if (totalKop === 0) {
+    return <p className="py-12 text-center text-sm text-ink-2">За выбранный период трат не было.</p>;
+  }
+
+  return view === 'pie' ? (
+    <PeriodDonut categories={categories} totalKop={totalKop} active={activeCategory} onActive={setActiveCategory} />
+  ) : (
+    <PeriodBars buckets={buckets} active={activeBucket} onActive={setActiveBucket} />
+  );
+}
+
+function categoryAmounts(expenses: Expense[]): CategoryAmount[] {
+  const totals = new Map<ExpenseCategory, number>();
+  for (const expense of expenses) {
+    totals.set(expense.category, (totals.get(expense.category) ?? 0) + Math.round(expense.amount * 100));
+  }
+  const total = [...totals.values()].reduce((sum, amount) => sum + amount, 0);
+  return [...totals]
+    .map(([key, amountKop]) => ({ key, amountKop, percent: total ? amountKop * 100 / total : 0 }))
+    .sort((left, right) => right.amountKop - left.amountKop);
+}
+
+function PeriodDonut({ categories, totalKop, active, onActive }: {
+  categories: CategoryAmount[];
+  totalKop: number;
+  active: ExpenseCategory | null;
+  onActive: (key: ExpenseCategory | null) => void;
+}) {
+  const radius = 72;
+  const circumference = 2 * Math.PI * radius;
+  const focused = categories.find((item) => item.key === active) ?? null;
+
+  return (
+    <figure aria-labelledby="period-donut-caption" className="grid items-center gap-5 lg:grid-cols-[minmax(240px,0.8fr)_1.2fr]">
+      <div className="relative mx-auto size-[250px] max-w-full">
+        <svg viewBox="0 0 220 220" className="size-full" role="img"
+          aria-label={`Расходы по категориям, всего ${formatCurrency(totalKop / 100)}`}>
+          <circle cx="110" cy="110" r={radius} fill="none" stroke="var(--track)" strokeWidth="34" />
+          {categories.map((item, index) => {
+            const length = item.percent / 100 * circumference;
+            const start = categories.slice(0, index)
+              .reduce((sum, previous) => sum + previous.percent / 100 * circumference, 0);
+            const config = CATEGORIES[item.key];
+            return (
+              <circle
+                key={item.key}
+                cx="110"
+                cy="110"
+                r={radius}
+                fill="none"
+                stroke={config.color}
+                strokeWidth={active === item.key ? 42 : 34}
+                strokeDasharray={`${Math.max(length - 2, 0)} ${circumference - Math.max(length - 2, 0)}`}
+                strokeDashoffset={-start}
+                transform="rotate(-90 110 110)"
+                tabIndex={0}
+                role="button"
+                aria-label={`${config.label}: ${formatCurrency(item.amountKop / 100)}, ${formatPercentValue(item.percent)}`}
+                onMouseEnter={() => onActive(item.key)}
+                onMouseLeave={() => onActive(null)}
+                onFocus={() => onActive(item.key)}
+                onBlur={() => onActive(null)}
+                onClick={() => onActive(active === item.key ? null : item.key)}
+                className="cursor-pointer transition-[stroke-width,opacity] focus-visible:outline-none"
+                opacity={active && active !== item.key ? 0.38 : 1}
+              >
+                <title>{config.label}: {formatCurrency(item.amountKop / 100)}</title>
+              </circle>
+            );
+          })}
+          <text x="110" y="104" textAnchor="middle" fill="var(--ink-2)" fontSize="12">
+            {focused ? CATEGORIES[focused.key].label : 'Всего'}
+          </text>
+          <text x="110" y="126" textAnchor="middle" fill="var(--ink)" fontSize="15" fontWeight="700">
+            {formatCurrency((focused?.amountKop ?? totalKop) / 100)}
+          </text>
+        </svg>
+      </div>
+      <figcaption id="period-donut-caption">
+        <ul className="divide-y divide-line">
+          {categories.map((item) => {
+            const config = CATEGORIES[item.key];
+            return (
+              <li key={item.key}>
+                <button type="button" className="grid min-h-11 w-full grid-cols-[auto_1fr_auto] items-center gap-3 rounded-lg px-1 text-left hover:bg-surface-muted focus-visible:outline-2 focus-visible:outline-accent"
+                  onMouseEnter={() => onActive(item.key)} onMouseLeave={() => onActive(null)}
+                  onFocus={() => onActive(item.key)} onBlur={() => onActive(null)}
+                  onClick={() => onActive(active === item.key ? null : item.key)}>
+                  <span className="size-3 rounded-[3px]" style={{ background: config.color }} aria-hidden />
+                  <span className="min-w-0 break-words text-sm text-ink">{config.label}</span>
+                  <span className="text-right text-sm tabular text-ink">
+                    {formatCurrency(item.amountKop / 100)} <span className="text-ink-3">· {formatPercentValue(item.percent)}</span>
+                  </span>
+                </button>
+              </li>
+            );
+          })}
+        </ul>
+      </figcaption>
+      <AccessibleCategoryTable categories={categories} />
+    </figure>
+  );
+}
+
+function PeriodBars({ buckets, active, onActive }: {
+  buckets: DateBucket[];
+  active: number | null;
+  onActive: (index: number | null) => void;
+}) {
+  const maximum = Math.max(1, ...buckets.map((bucket) => bucket.amountKop));
+  const chartLeft = 54;
+  const chartRight = 704;
+  const chartTop = 20;
+  const baseline = 198;
+  const plotHeight = baseline - chartTop;
+  const slot = (chartRight - chartLeft) / buckets.length;
+  const barWidth = Math.max(8, Math.min(38, slot * 0.62));
+  const focused = active === null ? null : buckets[active];
+
+  return (
+    <figure aria-labelledby="period-bars-caption">
+      <div className="overflow-x-auto pb-1">
+        <svg viewBox="0 0 720 250" className="min-w-[620px] w-full" role="img"
+          aria-label="Расходы по датам выбранного периода">
+          {[0, 0.5, 1].map((ratio) => {
+            const y = baseline - plotHeight * ratio;
+            return (
+              <g key={ratio} aria-hidden>
+                <line x1={chartLeft} x2={chartRight} y1={y} y2={y} stroke="var(--line)" strokeDasharray={ratio ? '4 5' : undefined} />
+                <text x={chartLeft - 8} y={y + 4} textAnchor="end" fill="var(--ink-3)" fontSize="10">
+                  {formatCompact(maximum * ratio / 100)}
+                </text>
+              </g>
+            );
+          })}
+          {buckets.map((bucket, index) => {
+            const height = bucket.amountKop ? Math.max(3, bucket.amountKop / maximum * plotHeight) : 0;
+            const x = chartLeft + slot * index + (slot - barWidth) / 2;
+            const y = baseline - height;
+            const isActive = active === index;
+            return (
+              <g key={bucket.key} tabIndex={0} role="button"
+                aria-label={`${bucket.fullLabel}: ${formatCurrency(bucket.amountKop / 100)}`}
+                onMouseEnter={() => onActive(index)} onMouseLeave={() => onActive(null)}
+                onFocus={() => onActive(index)} onBlur={() => onActive(null)}
+                onClick={() => onActive(isActive ? null : index)}
+                className="cursor-pointer focus-visible:outline-none">
+                <rect x={x} y={y} width={barWidth} height={height} rx="5"
+                  fill={bucket.current ? 'var(--accent)' : 'var(--cat-housing)'}
+                  opacity={active !== null && !isActive ? 0.42 : bucket.current ? 1 : 0.72}
+                  stroke={isActive ? 'var(--ink)' : bucket.current ? 'var(--accent-ink)' : 'transparent'}
+                  strokeWidth="2" />
+                <rect x={chartLeft + slot * index} y={chartTop} width={slot} height={baseline - chartTop} fill="transparent" />
+                <text x={chartLeft + slot * (index + 0.5)} y="220" textAnchor="middle"
+                  fill={bucket.current ? 'var(--accent-ink)' : 'var(--ink-3)'}
+                  fontSize={buckets.length > 12 ? '9' : '11'} fontWeight={bucket.current ? '700' : '400'}>
+                  {bucket.label}
+                </text>
+                <title>{bucket.fullLabel}: {formatCurrency(bucket.amountKop / 100)}</title>
+              </g>
+            );
+          })}
+          {focused && (
+            <text x="360" y="13" textAnchor="middle" fill="var(--ink)" fontSize="12" fontWeight="600">
+              {focused.fullLabel}: {formatCurrency(focused.amountKop / 100)}
+            </text>
+          )}
+        </svg>
+      </div>
+      <figcaption id="period-bars-caption" className="mt-2 text-center text-sm text-ink-2" role="status">
+        {focused ? `${focused.fullLabel}: ${formatCurrency(focused.amountKop / 100)}` : 'Наведите или нажмите на столбец, чтобы увидеть сумму'}
+      </figcaption>
+      <table className="sr-only">
+        <caption>Расходы по датам выбранного периода</caption>
+        <thead><tr><th>Период</th><th>Сумма</th></tr></thead>
+        <tbody>{buckets.map((bucket) => <tr key={bucket.key}><th>{bucket.fullLabel}</th><td>{formatCurrency(bucket.amountKop / 100)}</td></tr>)}</tbody>
+      </table>
+    </figure>
+  );
+}
+
+function AccessibleCategoryTable({ categories }: { categories: CategoryAmount[] }) {
+  return (
+    <table className="sr-only">
+      <caption>Расходы по категориям выбранного периода</caption>
+      <thead><tr><th>Категория</th><th>Сумма</th><th>Доля</th></tr></thead>
+      <tbody>{categories.map((item) => (
+        <tr key={item.key}><th>{CATEGORIES[item.key].label}</th><td>{formatCurrency(item.amountKop / 100)}</td><td>{formatPercentValue(item.percent)}</td></tr>
+      ))}</tbody>
+    </table>
+  );
+}
+
+function periodBounds(period: AnalyticsPeriod, anchor: string): { start: string; end: string } {
+  if (period === 'year') {
+    const year = Number(anchor.slice(0, 4));
+    return { start: `${year}-01-01`, end: `${year + 1}-01-01` };
+  }
+  if (period === 'month') {
+    const month = anchor.slice(0, 7);
+    return { start: `${month}-01`, end: shiftIsoMonth(month) };
+  }
+  const start = startOfWeek(anchor);
+  return { start, end: shiftIsoDay(start, 7) };
+}
+
+function dateBuckets(period: AnalyticsPeriod, anchor: string, expenses: Expense[]): DateBucket[] {
+  const today = todayISO();
+  if (period === 'year') {
+    const year = Number(anchor.slice(0, 4));
+    return Array.from({ length: 12 }, (_, index) => {
+      const month = String(index + 1).padStart(2, '0');
+      const start = `${year}-${month}-01`;
+      const end = index === 11 ? `${year + 1}-01-01` : `${year}-${String(index + 2).padStart(2, '0')}-01`;
+      return bucket(start, end, SHORT_MONTH_LABELS[index], MONTH_LABELS[index], expenses, today);
+    });
+  }
+  if (period === 'month') {
+    const month = anchor.slice(0, 7);
+    const [year, value] = month.split('-').map(Number);
+    const days = new Date(Date.UTC(year, value, 0)).getUTCDate();
+    return Array.from({ length: Math.ceil(days / 7) }, (_, index) => {
+      const first = index * 7 + 1;
+      const last = Math.min(first + 6, days);
+      const start = `${month}-${String(first).padStart(2, '0')}`;
+      const end = last === days ? shiftIsoMonth(month) : `${month}-${String(last + 1).padStart(2, '0')}`;
+      return bucket(start, end, `${first}–${last}`, `${first}–${last} ${MONTH_GENITIVE[value - 1]}`, expenses, today);
+    });
+  }
+  const start = startOfWeek(anchor);
+  return Array.from({ length: 7 }, (_, index) => {
+    const day = shiftIsoDay(start, index);
+    const end = shiftIsoDay(day, 1);
+    const date = new Date(`${day}T12:00:00Z`);
+    const label = new Intl.DateTimeFormat('ru-RU', { weekday: 'short', timeZone: 'UTC' }).format(date).replace('.', '');
+    const fullLabel = new Intl.DateTimeFormat('ru-RU', { weekday: 'long', day: 'numeric', month: 'long', timeZone: 'UTC' }).format(date);
+    return bucket(day, end, label, fullLabel, expenses, today);
+  });
+}
+
+function bucket(start: string, end: string, label: string, fullLabel: string, expenses: Expense[], today: string): DateBucket {
+  return {
+    key: start,
+    label,
+    fullLabel,
+    start,
+    end,
+    amountKop: expenses
+      .filter((expense) => expense.date >= start && expense.date < end)
+      .reduce((sum, expense) => sum + Math.round(expense.amount * 100), 0),
+    current: today >= start && today < end,
+  };
+}
+
+function startOfWeek(iso: string): string {
+  const date = new Date(`${iso}T12:00:00Z`);
+  const offset = (date.getUTCDay() + 6) % 7;
+  return shiftIsoDay(iso, -offset);
+}
+
+function shiftIsoDay(iso: string, days: number): string {
+  const date = new Date(`${iso}T12:00:00Z`);
+  date.setUTCDate(date.getUTCDate() + days);
+  return date.toISOString().slice(0, 10);
+}
+
+function shiftIsoMonth(month: string): string {
+  const [year, value] = month.split('-').map(Number);
+  const date = new Date(Date.UTC(year, value, 1));
+  return date.toISOString().slice(0, 10);
+}
+
+function formatPercentValue(value: number): string {
+  return `${new Intl.NumberFormat('ru-RU', { maximumFractionDigits: 1 }).format(value)}%`;
+}
+
+const SHORT_MONTH_LABELS = ['янв', 'фев', 'мар', 'апр', 'май', 'июн', 'июл', 'авг', 'сен', 'окт', 'ноя', 'дек'];
+const MONTH_LABELS = ['Январь', 'Февраль', 'Март', 'Апрель', 'Май', 'Июнь', 'Июль', 'Август', 'Сентябрь', 'Октябрь', 'Ноябрь', 'Декабрь'];
+const MONTH_GENITIVE = ['января', 'февраля', 'марта', 'апреля', 'мая', 'июня', 'июля', 'августа', 'сентября', 'октября', 'ноября', 'декабря'];

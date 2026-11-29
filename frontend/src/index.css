@@ -1144,3 +1144,269 @@ input[type='number']::-webkit-inner-spin-button {
 
 .calendar-payment { background: var(--calendar-marker, var(--accent)); }
 .calendar-expense { background: var(--calendar-marker, var(--success)); }
+
+/* === Поток B: контрастный выбор участников и вариантов === */
+:root { --choice-chip-selected: var(--accent); }
+:root[data-theme='dark'] {
+  --choice-chip-selected: color-mix(in srgb, var(--accent) 72%, var(--surface-sunken));
+}
+.choice-chip {
+  border: 1px solid var(--line-strong) !important;
+  color: var(--ink) !important;
+  background: var(--surface) !important;
+}
+.choice-chip[aria-pressed='true'] {
+  border-color: var(--choice-chip-selected) !important;
+  color: var(--brand-ink) !important;
+  background: var(--choice-chip-selected) !important;
+  box-shadow: var(--selected-shadow);
+}
+.choice-chip[aria-pressed='true'] * {
+  color: inherit !important;
+}
+.choice-chip[aria-pressed='true'][aria-disabled='true'] {
+  opacity: 1 !important;
+}
+.choice-chip:not([aria-pressed='true']) {
+  background: var(--surface-muted) !important;
+}
+.choice-chip:focus-visible {
+  outline: 3px solid var(--focus) !important;
+  outline-offset: 2px;
+}
+
+/* === Поток A: обзор, карточка счёта и мобильная шапка === */
+.section-title,
+.page-title,
+.contributions-disclosure > button {
+  font-weight: 600 !important;
+}
+
+.account-hero::after { display: none; }
+.account-hero-art {
+  position: absolute;
+  z-index: 0;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  color: var(--hero-ink);
+  pointer-events: none;
+}
+.account-hero-content { padding-right: 78px; }
+.account-balance,
+.account-metrics dd,
+.account-insight strong { font-weight: 600; }
+.account-visibility {
+  position: absolute;
+  z-index: 3;
+  top: 18px;
+  right: 18px;
+  display: grid;
+  width: 44px;
+  height: 44px;
+  place-items: center;
+  padding: 0;
+  border: 0;
+  border-radius: 50%;
+  color: var(--hero-ink);
+  background: transparent;
+}
+.account-visibility:hover { background: var(--hero-pill); }
+.account-insights { scroll-snap-type: x proximity; }
+.account-insight {
+  position: relative;
+  scroll-snap-align: start;
+}
+.account-insight strong { font-size: 15px; }
+.account-insight-hit,
+.goal-row-hit {
+  position: absolute;
+  z-index: 1;
+  inset: 0;
+  border: 0;
+  border-radius: inherit;
+  background: transparent;
+}
+.account-insight-content { position: relative; z-index: 2; pointer-events: none; }
+.account-insight-goal { padding-right: 56px; }
+.account-goal-add {
+  position: absolute;
+  z-index: 3;
+  top: 12px;
+  right: 12px;
+  display: grid;
+  width: 44px;
+  height: 44px;
+  place-items: center;
+  padding: 0;
+  border: 0;
+  border-radius: 50%;
+  color: var(--accent);
+  background: var(--accent-soft);
+}
+.account-goal-add:hover { background: var(--nav-active); }
+.account-share-owes p,
+.account-share-owes strong { color: var(--danger); }
+.account-share-overpaid p,
+.account-share-overpaid strong { color: var(--success); }
+.account-share-even strong { color: var(--ink); }
+
+.spending-summary-card { overflow: clip; }
+.spending-summary-button {
+  display: block;
+  width: 100%;
+  min-height: 100%;
+  padding: 20px;
+  border: 0;
+  border-radius: var(--radius-card);
+  color: inherit;
+  background: transparent;
+  text-align: left;
+}
+.spending-summary-button:hover { background: var(--surface-muted); }
+.spending-summary-heading {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 12px;
+}
+.spending-summary-total {
+  flex: 0 0 auto;
+  color: var(--ink);
+  font-size: 21px;
+  font-weight: 600;
+}
+.spending-summary-categories {
+  display: grid;
+  gap: 8px;
+  margin-top: 14px;
+}
+.spending-summary-category {
+  display: flex;
+  min-width: 0;
+  align-items: center;
+  gap: 10px;
+}
+.spending-summary-link {
+  display: block;
+  margin-top: 13px;
+  color: var(--accent);
+  font-size: 14px;
+  font-weight: 500;
+}
+
+.contribution-others > button {
+  min-height: 44px;
+  padding: 8px 0;
+  font-size: 14px;
+  font-weight: 500;
+}
+.goal-row {
+  border-radius: var(--radius-control);
+  transition: background-color 160ms ease;
+}
+.goal-row:hover { background: var(--surface-muted); }
+.goal-row-hit { z-index: 0; }
+.goal-details { display: grid; gap: 20px; }
+.goal-details-total {
+  padding: 16px;
+  border-radius: var(--radius-control);
+  background: var(--surface-muted);
+}
+.goal-details-facts {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 10px;
+}
+.goal-details-facts > div {
+  min-width: 0;
+  padding: 13px;
+  border-radius: var(--radius-control);
+  background: var(--surface-muted);
+}
+.goal-details-facts dt { color: var(--ink-2); font-size: 13px; }
+.goal-details-facts dd { margin-top: 4px; color: var(--ink); font-size: 15px; font-weight: 500; }
+.goal-details-heading { margin-bottom: 10px; color: var(--ink); font-size: 17px; font-weight: 600; }
+.goal-history-list { display: grid; gap: 2px; }
+.goal-history-list li {
+  display: flex;
+  min-width: 0;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 10px 2px;
+  border-bottom: 1px solid var(--line);
+}
+.goal-history-list li:last-child { border-bottom: 0; }
+.empty-illustration { width: 42px; height: 42px; color: var(--accent); }
+.mobile-settings-button { color: var(--ink) !important; background: var(--surface-muted) !important; }
+
+@media (max-width: 1023px) {
+  .overview-categories { order: 2; }
+  .overview-payments { order: 3; }
+  .overview-contributions { order: 4; }
+  .overview-operations { order: 5; }
+  .overview-goals { order: 6; }
+  .overview-family { order: 7; }
+}
+
+@media (max-width: 640px) {
+  .app-header-inner { padding-inline: 16px; }
+  .app-main { padding-inline: 16px; }
+  .mobile-greeting { min-width: 0; }
+  .mobile-greeting-copy span:first-child { font-size: 15px; font-weight: 600; }
+  .mobile-greeting-copy span:last-child { font-weight: 400; }
+  .section-tab { font-weight: 400; }
+  .page-title { font-size: 18px !important; font-weight: 600 !important; }
+  .section-title,
+  .contributions-disclosure > button { font-size: 18px !important; font-weight: 600 !important; }
+  .overview-page { min-width: 0; font-size: 15px; font-weight: 400; }
+  .overview-columns,
+  .overview-stack,
+  .overview-account,
+  .overview-categories,
+  .overview-payments,
+  .overview-contributions,
+  .overview-operations,
+  .overview-goals,
+  .overview-family { min-width: 0; }
+  .page-header { gap: 8px; }
+  .page-header .month-switcher { width: 100%; justify-content: space-between; }
+  .month-select { width: 128px; }
+  .year-select { width: 100px; }
+  .account-hero-content { padding: 20px 18px; }
+  .account-visibility { top: 10px; right: 10px; }
+  .account-balance { font-size: 34px; font-weight: 600; }
+  /* На узком экране три показателя — строками «подпись слева, сумма справа»: в три колонки не помещаются */
+  .account-metrics { grid-template-columns: minmax(0, 1fr); gap: 6px; }
+  .account-metrics > div { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 10px 12px; }
+  .account-metrics dt { min-height: 0; font-size: 13px; font-weight: 400; }
+  .account-metrics dd { margin: 0; font-size: 15px; font-weight: 600; white-space: nowrap; }
+  .account-insights { margin-right: -16px; padding-right: 16px; scroll-snap-type: x mandatory; }
+  .account-insight { min-width: min(78vw, 250px); min-height: 102px; }
+  .account-insight p { font-weight: 400; }
+  .account-insight strong { font-size: 15px; font-weight: 600; }
+  .account-action-label { font-weight: 400; }
+  .overview-card,
+  .contributions-card,
+  .goals-card { padding: 16px !important; }
+  .spending-summary-button { padding: 16px; }
+  .spending-summary-heading { align-items: flex-start; flex-direction: column; gap: 3px; }
+  .spending-summary-total { font-size: 20px; }
+  .spending-summary-category { font-size: 15px; }
+  .contribution-member p,
+  .goal-row p,
+  .overview-payment-row { font-weight: 400; }
+  .contribution-result { font-weight: 500; }
+  .goal-details-facts { grid-template-columns: minmax(0, 1fr); }
+  .goal-details-heading { font-size: 17px; }
+}
+
+@media (max-width: 390px) {
+  .header-actions { margin-left: 0; }
+  .account-actions { gap: 6px; }
+  .account-action { padding-inline: 2px; }
+  .account-action-label { font-size: 11px; }
+}
+
+.app-modal-title { font-weight: 600 !important; }

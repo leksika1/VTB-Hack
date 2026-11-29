@@ -23,7 +23,7 @@ from ..schemas import (
     PurchaseCheckOut,
 )
 from ..services import finance, goals, idempotency
-from ..validation import amount_to_kop, check_category, check_month_key
+from ..validation import amount_to_kop, check_month_key, validate_category
 
 router = APIRouter()
 
@@ -209,6 +209,6 @@ async def month_summary(month_key: str, member: ParentMember, db: Db):
 async def purchase_check(month_key: str, body: PurchaseCheckIn, request: Request, member: ParentMember, db: Db):
     mark_silent(request)
     amount = amount_to_kop(body.amount)
-    category = check_category(body.category) if body.category else None
+    category = await validate_category(db, member.family_id, body.category) if body.category else None
     summary = await finance.month_summary(db, member.family_id, month_key)
     return presenters.purchase_check_out(check_purchase(summary, amount, category))

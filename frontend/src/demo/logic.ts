@@ -20,8 +20,6 @@ import type {
   DemoState,
 } from './types';
 
-const CATEGORIES = ['food', 'housing', 'transport', 'kids', 'other'] as const;
-
 export function demoToday(): string {
   const parts = new Intl.DateTimeFormat('en-CA', {
     timeZone: 'Europe/Moscow', year: 'numeric', month: '2-digit', day: '2-digit',
@@ -59,12 +57,14 @@ export function familyOut(state: DemoState): Family {
 }
 
 export function budgetOut(state: DemoState, budget: DemoState['budgets'][number]): MonthlyBudget {
+  const plans: Record<string, number> = { ...budget.categoryPlansKop };
+  for (const key of ['food', 'housing', 'transport', 'kids', 'other']) plans[key] ??= 0;
   return {
     familyId: state.familyId,
     monthKey: budget.monthKey,
     totalAmount: rubles(budget.totalKop),
     categoryPlans: Object.fromEntries(
-      CATEGORIES.map((category) => [category, rubles(budget.categoryPlansKop[category] ?? 0)]),
+      Object.entries(plans).map(([category, amount]) => [category, rubles(amount)]),
     ) as MonthlyBudget['categoryPlans'],
     updatedAt: budget.updatedAt,
   };
