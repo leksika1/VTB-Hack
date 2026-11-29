@@ -100,3 +100,9 @@ def shift_month(month_key: str, delta: int) -> str:
     year, month = map(int, month_key.split("-"))
     index = year * 12 + (month - 1) + delta
     return f"{index // 12:04d}-{index % 12 + 1:02d}"
+
+
+def money_text(kop: int) -> str:
+    """Сумма для текстов пользователю: «1 250,00 ₽» — пробел между разрядами, запятая перед копейками."""
+    whole = f"{kop / 100:,.2f}"
+    return whole.replace(",", " ").replace(".", ",") + " ₽"

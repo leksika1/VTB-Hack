@@ -14,7 +14,7 @@ import time
 import uuid
 from contextvars import ContextVar
 
-from . import realtime
+from . import metrics, realtime
 
 request_id_var: ContextVar[str] = ContextVar("request_id", default="-")
 access_log = logging.getLogger("app.access")
@@ -103,6 +103,11 @@ class RequestContextMiddleware:
                         "client": scope["client"][0] if scope.get("client") else None,
                     }},
                 )
+            route_object = scope.get("route")
+            route = getattr(route_object, "path", None) or "__unmatched__"
+            await metrics.observe_request(
+                scope["method"], route, status, time.perf_counter() - started
+            )
             request_id_var.reset(token)
 
 

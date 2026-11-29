@@ -96,3 +96,10 @@ def test_names_normalize_unicode_and_reject_controls():
     for value in ("Иван\nПетров", "Иван\u202eПетров", "Иван\u200bПетров"):
         with pytest.raises(ValidationFailed):
             clean_name(value, "name", "empty")
+
+
+def test_money_text_uses_russian_separators():
+    from app.validation import money_text
+
+    assert money_text(125_000) == "1 250,00 ₽"
+    assert money_text(5) == "0,05 ₽"

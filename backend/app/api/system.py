@@ -1,12 +1,13 @@
 import asyncio
+import hmac
 import json
 import uuid
 
 from fastapi import APIRouter, Request
-from fastapi.responses import JSONResponse, StreamingResponse
+from fastapi.responses import JSONResponse, PlainTextResponse, StreamingResponse
 from starlette.background import BackgroundTask
 
-from .. import db, realtime
+from .. import db, metrics as app_metrics, realtime
 from ..config import get_settings
 from ..deps import BearerCredentials, authorization_value, resolve_member
 from ..errors import PendingApproval, TooManyRequests, Unauthorized
@@ -15,6 +16,19 @@ from ..infra import get_redis
 from ..schemas import HealthOut, ReadyOut
 
 router = APIRouter()
+
+
+@router.get("/metrics", include_in_schema=False)
+async def metrics(request: Request):
+    token = get_settings().metrics_token
+    if not token:
+        from ..errors import NotFound
+        raise NotFound("Метрики выключены")
+    authorization = request.headers.get("authorization", "")
+    supplied = authorization[7:] if authorization.lower().startswith("bearer ") else ""
+    if not supplied or not hmac.compare_digest(supplied, token):
+        raise Unauthorized("Неверный токен метрик")
+    return PlainTextResponse(await app_metrics.render(), media_type="text/plain; version=0.0.4; charset=utf-8")
 
 
 @router.get("/health", response_model=HealthOut, tags=["system"], summary="Процесс жив (liveness)")
@@ -64,6 +78,7 @@ async def events(request: Request, credentials: BearerCredentials):
     stream_id = uuid.uuid4().hex
     if not await realtime.acquire_stream(member_id, stream_id, settings.max_streams_per_member):
         raise TooManyRequests("Слишком много открытых вкладок. Закройте лишние и обновите страницу.")
+    await app_metrics.sse_opened()
     # Ping чаще, чем истекает запись о потоке, — живой поток не потеряет своё место
     heartbeat = min(settings.events_heartbeat_seconds, realtime.STREAM_TTL // 3)
     queue = realtime.subscribe(family_id)
@@ -72,6 +87,7 @@ async def events(request: Request, credentials: BearerCredentials):
     async def _cleanup() -> None:
         realtime.unsubscribe(family_id, queue)
         await realtime.release_stream(member_id, stream_id)
+        await app_metrics.sse_closed()
 
     async def release() -> None:
         # Вызывается и из генератора, и фоновой задачей ответа (если клиент ушёл до первого сообщения,

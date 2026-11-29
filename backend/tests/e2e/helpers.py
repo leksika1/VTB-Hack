@@ -60,7 +60,7 @@ def _member(client: httpx.Client, body: dict) -> Member:
 
 
 def create_family(client: httpx.Client, family: str = "Ивановы", user: str = "Анна") -> Member:
-    r = client.post("/api/families", json={"familyName": family, "userName": user})
+    r = client.post("/api/families", json={"familyName": family, "userName": user, "pdConsent": True})
     assert r.status_code == 201, r.text
     return _member(client, r.json())
 
@@ -69,7 +69,8 @@ def join(client: httpx.Client, code: "Member | str", user: str = "Борис") -
     """Вход по коду. Передан владелец — входим по коду его семьи, и он сразу подтверждает вход;
     передан код — участник остаётся ждать подтверждения (docs/FEATURES.md §1)."""
     approver = code if isinstance(code, Member) else None
-    r = client.post(f"/api/invites/{approver.invite_code if approver else code}/join", json={"userName": user})
+    r = client.post(f"/api/invites/{approver.invite_code if approver else code}/join",
+                    json={"userName": user, "pdConsent": True})
     assert r.status_code == 201, r.text
     member = _member(client, r.json())
     return approve(approver, member) if approver else member

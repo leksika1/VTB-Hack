@@ -3,7 +3,7 @@ from .helpers import add_expense, assert_error, auth, create_family, join, key, 
 
 
 def test_create_family_owner_and_login_id(api):
-    response = api.post("/api/families", json={"familyName": "  Ивановы ", "userName": " Анна "})
+    response = api.post("/api/families", json={"familyName": "  Ивановы ", "userName": " Анна ", "pdConsent": True})
     assert response.status_code == 201
     body = response.json()
     assert set(body) == {"token", "currentUserId", "family", "loginId"}
@@ -18,13 +18,13 @@ def test_create_family_owner_and_login_id(api):
 
 def test_create_family_validation_and_idempotency(api):
     for body, field in [
-        ({"familyName": " ", "userName": "Анна"}, "familyName"),
-        ({"familyName": "Ивановы", "userName": ""}, "userName"),
-        ({"familyName": "Я" * 81, "userName": "Анна"}, "familyName"),
+        ({"familyName": " ", "userName": "Анна", "pdConsent": True}, "familyName"),
+        ({"familyName": "Ивановы", "userName": "", "pdConsent": True}, "userName"),
+        ({"familyName": "Я" * 81, "userName": "Анна", "pdConsent": True}, "familyName"),
     ]:
         assert_error(api.post("/api/families", json=body), 422, "validation_error", field)
     idem = key()
-    body = {"familyName": "Петровы", "userName": "Пётр"}
+    body = {"familyName": "Петровы", "userName": "Пётр", "pdConsent": True}
     first = api.post("/api/families", json=body, headers={"Idempotency-Key": idem}).json()
     second = api.post("/api/families", json=body, headers={"Idempotency-Key": idem}).json()
     assert first["family"]["id"] == second["family"]["id"]
@@ -53,6 +53,18 @@ def test_code_join_is_pending_and_only_owner_decides(api, new_client):
     assert all(row["role"] == "member" for row in approved.json()["members"])
     assert [row["title"] for row in pending.get("/api/expenses").json()] == ["Аренда"]
     assert pending.get("/api/notifications").json()[0]["kind"] == "member_approved"
+
+
+def test_create_and_join_require_personal_data_consent(api, new_client):
+    assert_error(api.post("/api/families", json={"familyName": "Без согласия", "userName": "Анна"}),
+                 422, "validation_error", "pdConsent")
+    assert_error(api.post("/api/families", json={
+        "familyName": "Без согласия", "userName": "Анна", "pdConsent": False,
+    }), 422, "validation_error", "pdConsent")
+    owner = create_family(api)
+    assert_error(new_client().post(f"/api/invites/{owner.invite_code}/join", json={
+        "userName": "Борис", "pdConsent": False,
+    }), 422, "validation_error", "pdConsent")
 
 
 def test_owner_rejects_and_removes_but_cannot_leave(api, new_client):
@@ -95,4 +107,4 @@ def test_member_limit_counts_pending(api, new_client):
     for index in range(9):
         join(new_client(), owner.invite_code, f"Гость {index}")
     assert_error(new_client().post(f"/api/invites/{owner.invite_code}/join",
-                                   json={"userName": "Лишний"}), 409, "conflict")
+                                   json={"userName": "Лишний", "pdConsent": True}), 409, "conflict")

@@ -17,6 +17,7 @@ import type {
   AccountSummary,
   AmountMode,
   Analytics,
+  AuditPage,
   AppNotification,
   AutopayCatalog,
   AutopayType,
@@ -317,11 +318,11 @@ export function subscribeToChanges(onChange: () => void): () => void {
 
 /* ── Family ── */
 
-export async function createFamily(familyName: string, userName: string, requestId: string): Promise<Family> {
+export async function createFamily(familyName: string, userName: string, pdConsent: boolean, requestId: string): Promise<Family> {
   const session = await withLinkToken((oidcLinkToken) =>
     request<SessionResponse>('/families', {
       method: 'POST',
-      body: { familyName, userName, oidcLinkToken },
+      body: { familyName, userName, pdConsent, oidcLinkToken },
       requestId,
       anonymous: true,
     })
@@ -352,12 +353,12 @@ function normalizeInviteCode(code: string): string {
 }
 
 /** Join by a family code or invite link. The new member always waits for owner approval. */
-export async function joinFamily(code: string, userName: string, requestId: string): Promise<Family> {
+export async function joinFamily(code: string, userName: string, pdConsent: boolean, requestId: string): Promise<Family> {
   const normalized = normalizeInviteCode(code);
   const session = await withLinkToken((oidcLinkToken) =>
     request<SessionResponse>(`/invites/${normalized}/join`, {
       method: 'POST',
-      body: { userName, oidcLinkToken },
+      body: { userName, pdConsent, oidcLinkToken },
       requestId,
       anonymous: true,
     })
@@ -615,6 +616,31 @@ async function withLinkToken<T>(send: (oidcLinkToken: string | undefined) => Pro
 
 export async function getMe(): Promise<Me> {
   return request<Me>('/me');
+}
+
+export async function downloadMyData(): Promise<void> {
+  const data = await request<Record<string, unknown>>('/me/export');
+  const blob = new Blob([JSON.stringify(data, null, 2)], { type: 'application/json;charset=utf-8' });
+  const url = URL.createObjectURL(blob);
+  const anchor = document.createElement('a');
+  anchor.href = url;
+  anchor.download = `common-plan-data-${new Date().toISOString().slice(0, 10)}.json`;
+  document.body.appendChild(anchor);
+  anchor.click();
+  anchor.remove();
+  window.setTimeout(() => URL.revokeObjectURL(url), 0);
+}
+
+export async function deleteMyData(): Promise<void> {
+  await request<void>('/me', { method: 'DELETE' });
+  if (useFamilyStore.getState().family?.isDemo) clearDemoState();
+  clearSession();
+}
+
+export async function getFamilyAudit(cursor?: string | null): Promise<AuditPage> {
+  const query = new URLSearchParams({ limit: '20' });
+  if (cursor) query.set('cursor', cursor);
+  return request<AuditPage>(`/family/audit?${query}`);
 }
 
 export async function unlinkOidc(): Promise<void> {

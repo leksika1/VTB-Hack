@@ -5,11 +5,11 @@ from datetime import date
 from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from .. import clock
+from .. import audit, clock
 from ..errors import Conflict, Forbidden, NotFound, ValidationFailed
 from ..models import AccountContribution, Goal, GoalContribution, Member, now_ms
 from ..schemas import ContributionIn, ContributionOut, GoalIn, GoalOut
-from ..validation import amount_to_kop, clean_name, kop_to_amount, month_bounds, parse_date, shift_month
+from ..validation import amount_to_kop, clean_name, kop_to_amount, money_text, month_bounds, parse_date, shift_month
 from . import notifications
 from .finance import check_capacity
 
@@ -108,6 +108,8 @@ async def create_goal(db: AsyncSession, member: Member, body: GoalIn) -> Goal:
     goal = Goal(family_id=member.family_id, title=title, target_kop=target, deadline=deadline, created_by=member.id)
     db.add(goal)
     await db.flush()
+    audit.record(db, member, "goal.create", entity_type="goal", entity_id=goal.id,
+                 summary=f"Создана цель «{goal.title}»")
     return goal
 
 
@@ -116,6 +118,8 @@ async def update_goal(db: AsyncSession, member: Member, goal_id: str, body: Goal
     goal.title, goal.target_kop, goal.deadline = _clean(body)
     await _refresh_status(db, goal)
     await db.flush()
+    audit.record(db, member, "goal.update", entity_type="goal", entity_id=goal.id,
+                 summary=f"Изменена цель «{goal.title}»")
     return goal
 
 
@@ -123,6 +127,8 @@ async def archive_goal(db: AsyncSession, member: Member, goal_id: str) -> Goal:
     goal = await _goal(db, member, goal_id, lock=True)
     goal.status = "archived"
     await db.flush()
+    audit.record(db, member, "goal.archive", entity_type="goal", entity_id=goal.id,
+                 summary=f"Цель «{goal.title}» перенесена в архив")
     return goal
 
 
@@ -130,8 +136,11 @@ async def delete_goal(db: AsyncSession, member: Member, goal_id: str) -> None:
     goal = await _goal(db, member, goal_id, lock=True)
     if await _saved(db, goal.id) or await db.scalar(select(GoalContribution.id).where(GoalContribution.goal_id == goal.id)):
         raise Conflict("У цели есть взносы — её можно только архивировать")
+    title = goal.title
     await db.delete(goal)
     await db.flush()
+    audit.record(db, member, "goal.delete", entity_type="goal", entity_id=goal_id,
+                 summary=f"Удалена цель «{title}»")
 
 
 async def list_contributions(db: AsyncSession, member: Member, goal_id: str) -> list[ContributionOut]:
@@ -170,6 +179,9 @@ async def contribute(
         await notifications.notify(db, goal.family_id, await notifications.everyone(db, goal.family_id),
                                    "goal_achieved", f"Цель «{goal.title}» накоплена!", "Поздравляем всю семью",
                                    {"goalId": goal.id}, dedupe_key=f"goal_achieved:{goal.id}:{goal.achieved_at}")
+    audit.record(db, member, "goal.contribution.create", entity_type="goal_contribution",
+                 entity_id=contribution.id,
+                 summary=f"Взнос в цель «{goal.title}» {money_text(amount)}")
     return goal, contribution, account_contribution
 
 
@@ -179,10 +191,14 @@ async def delete_contribution(db: AsyncSession, member: Member, goal_id: str, co
     if contribution is None or contribution.goal_id != goal.id:
         raise NotFound("Взнос не найден")
     # Все участники равноправно исправляют записи семьи.
+    amount = contribution.amount_kop
     await db.delete(contribution)
     await db.flush()
     await _refresh_status(db, goal)
     await db.flush()
+    audit.record(db, member, "goal.contribution.delete", entity_type="goal_contribution",
+                 entity_id=contribution_id,
+                 summary=f"Удалён взнос в цель «{goal.title}» {money_text(amount)}")
     return goal
 
 

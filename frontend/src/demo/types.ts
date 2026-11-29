@@ -12,6 +12,7 @@ import type {
   RecurrenceRule,
   SplitMode,
   User,
+  AuditEvent,
 } from '../types';
 
 export const LOCAL_DEMO_TOKEN = 'local-demo';
@@ -158,6 +159,7 @@ export interface DemoState {
   goals: DemoGoal[];
   goalContributions: DemoGoalContribution[];
   notifications: DemoNotification[];
+  auditEvents: AuditEvent[];
   imports: DemoImport[];
   categoryRules: Record<string, ExpenseCategory>;
   preferences: Record<string, {

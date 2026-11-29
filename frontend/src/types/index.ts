@@ -69,6 +69,25 @@ export interface Me {
   debtReminderThreshold: number;
   defaultSplit: SplitMode;
   calendarEnabled: boolean;
+  pdConsentAt?: number | null;
+  pdConsentVersion?: string | null;
+}
+
+export interface AuditEvent {
+  id: string;
+  action: string;
+  actorId: string | null;
+  actorName: string;
+  entityType: string | null;
+  entityId: string | null;
+  summary: string;
+  requestId: string | null;
+  createdAt: number;
+}
+
+export interface AuditPage {
+  items: AuditEvent[];
+  nextCursor: string | null;
 }
 
 /** Family plan for one month. A limit, not money that is guaranteed to exist. */

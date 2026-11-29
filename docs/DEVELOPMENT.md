@@ -88,7 +88,8 @@ pytest -q tests/unit               # только формулы, ~1 с
 pytest -q tests/e2e -k payments    # выборочно
 
 # те же e2e против стека docker compose (nginx → 2 × backend → Postgres + Redis)
-E2E_BASE_URL=http://127.0.0.1:18080 E2E_DATABASE_URL=postgresql+asyncpg://family:family@127.0.0.1:55433/family pytest -q tests/e2e
+# DATA_ENCRYPTION_KEY — тот же, что у стека в docker-compose.e2e.yml: тесты с доступом к базе пишут зашифрованные поля
+E2E_BASE_URL=http://127.0.0.1:18080 E2E_DATABASE_URL=postgresql+asyncpg://family:family@127.0.0.1:55433/family \n  DATA_ENCRYPTION_KEY=MDEyMzQ1Njc4OTAxMjM0NTY3ODkwMTIzNDU2Nzg5MDE= pytest -q tests/e2e
 ```
 
 Тесты сами создают отдельную базу `e2e_<случайное>` на сервере `TEST_DATABASE_URL`, накатывают на неё

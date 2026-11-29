@@ -12,7 +12,8 @@ from .helpers import TODAY, assert_error, create_family, join, key
 
 
 def test_login_id_duplicate_names_and_owner_approval(api, new_client):
-    created = api.post("/api/families", json={"familyName": "Ивановы", "userName": "Саша"}).json()
+    created = api.post("/api/families", json={"familyName": "Ивановы", "userName": "Саша",
+                                                  "pdConsent": True}).json()
     assert created["loginId"] and created["family"]["isOwner"] is True
     me = api.get("/api/me", headers={"Authorization": f"Bearer {created['token']}"}).json()
     assert me["loginId"] == created["loginId"] and me["role"] == "member"
@@ -29,7 +30,8 @@ def test_login_id_duplicate_names_and_owner_approval(api, new_client):
 
 
 def test_login_id_has_signup_rate_limit(api, new_client):
-    created = api.post("/api/families", json={"familyName": "Лимит", "userName": "Анна"}).json()
+    created = api.post("/api/families", json={"familyName": "Лимит", "userName": "Анна",
+                                                  "pdConsent": True}).json()
     client = new_client()
     responses = [client.post("/api/auth/login", json={"loginId": created["loginId"]})
                  for _ in range(get_settings().rate_limit_signup + 1)]

@@ -61,7 +61,8 @@ def test_showcase_code_lets_jury_request_access(api, new_client, needs_db):
 
     family_code = asyncio.run(go())
     assert asyncio.run(go()) == family_code
-    adult = new_client().post(f"/api/invites/{family_code}/join", json={"userName": "Жюри"}).json()
+    adult = new_client().post(f"/api/invites/{family_code}/join",
+                              json={"userName": "Жюри", "pdConsent": True}).json()
     assert adult["family"]["id"] == SHOWCASE_ID and adult["family"]["pending"] is True
     jury = {"Authorization": f"Bearer {adult['token']}"}
     assert api.get("/api/state", headers=jury).json()["expenses"] == []  # до подтверждения — ничего

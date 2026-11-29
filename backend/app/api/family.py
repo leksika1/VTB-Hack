@@ -6,6 +6,8 @@ from ..ratelimit import InviteLimit, SignupLimit, client_ip
 from ..schemas import (
     AccountContributionOut,
     AccountSummaryOut,
+    AuditEventOut,
+    AuditPageOut,
     BudgetOut,
     ContributionAmountIn,
     CreateFamilyIn,
@@ -19,6 +21,7 @@ from ..schemas import (
     SessionOut,
     StateOut,
 )
+from .. import audit
 from ..services import account, families, finance, idempotency, notifications
 
 router = APIRouter(tags=["family"])
@@ -50,6 +53,15 @@ async def join_family(
 async def get_family(member: AnyMember, db: Db):
     """Ожидающему подтверждения — только название семьи и он сам (`pending: true`)."""
     return FamilyOut.of(await families.load_family(db, member.family_id), member)
+
+
+@router.get("/family/audit", response_model=AuditPageOut, summary="История изменений семьи")
+async def family_audit(member: CurrentMember, db: Db, limit: int = 20, cursor: str | None = None):
+    if limit < 1 or limit > 100:
+        from ..errors import ValidationFailed
+        raise ValidationFailed("limit: от 1 до 100", "limit")
+    events, next_cursor = await audit.list_events(db, member, limit, cursor)
+    return AuditPageOut(items=[AuditEventOut.of(event) for event in events], next_cursor=next_cursor)
 
 
 @router.post("/family/leave", status_code=204, summary="Выйти из семьи")

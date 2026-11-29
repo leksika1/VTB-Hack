@@ -4,11 +4,11 @@ from datetime import date
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from .. import clock
+from .. import audit, clock
 from ..domain.settlement import split_evenly
 from ..models import AccountContribution, Expense, Member, Payment
 from ..schemas import AccountContributionOut, AccountMemberOut, AccountSummaryOut
-from ..validation import amount_to_kop, check_month_key, kop_to_amount, month_bounds
+from ..validation import amount_to_kop, check_month_key, kop_to_amount, money_text, month_bounds
 from .finance import check_capacity
 
 
@@ -24,6 +24,9 @@ async def add_contribution(db: AsyncSession, member: Member, amount: float) -> A
                                        amount_kop=amount_to_kop(amount), date=clock.today())
     db.add(contribution)
     await db.flush()
+    audit.record(db, member, "contribution.create", entity_type="account_contribution",
+                 entity_id=contribution.id,
+                 summary=f"Пополнение общего счёта {money_text(contribution.amount_kop)}")
     return contribution
 
 

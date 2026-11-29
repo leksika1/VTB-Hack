@@ -8,6 +8,7 @@ from urllib.parse import urlencode
 from sqlalchemy import delete, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from .. import audit
 from ..config import get_settings
 from ..errors import Conflict, NotFound, Unauthorized, ValidationFailed
 from ..infra import get_redis
@@ -41,7 +42,12 @@ async def login_by_id(db: AsyncSession, value: str):
 
 async def logout(db: AsyncSession, token: str) -> None:
     """Отозвать только предъявленную сессию; остальные устройства остаются авторизованы."""
+    session = await db.get(MemberSession, hash_token(token))
+    member = await db.get(Member, session.member_id) if session else None
     await db.execute(delete(MemberSession).where(MemberSession.token_hash == hash_token(token)))
+    if member:
+        audit.record(db, member, "session.logout", entity_type="member", entity_id=member.id,
+                     summary="Завершён сеанс приложения")
     await db.commit()
 
 

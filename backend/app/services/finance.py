@@ -3,7 +3,7 @@ from sqlalchemy import func, select
 from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from .. import clock
+from .. import audit, clock
 from ..bank import BankPayment, payment_gateway
 from . import notifications, recurring
 from ..domain.budget import MonthSummary, compute_month_summary
@@ -17,6 +17,7 @@ from ..validation import (
     amount_to_kop,
     check_category,
     check_month_key,
+    money_text,
     clean_name,
     clean_title,
     month_bounds,
@@ -35,6 +36,10 @@ AUTOPAY_CATALOG = {
                       "identifier": {"field": "providerIdentifier", "label": "СТС или водительское удостоверение"}},
 }
 MANUAL_METHODS = {"sbp_phone", "card", "bank_account", "uin"}
+
+
+def _money(kop: int) -> str:
+    return money_text(kop)
 
 
 def autopay_catalog() -> dict:
@@ -70,7 +75,10 @@ async def save_budget(db: AsyncSession, member: Member, month_key: str, body: Bu
         set_={k: stmt.excluded[k] for k in ("total_kop", "category_plans_kop", "updated_at", "updated_by")},
     )
     await db.execute(stmt)
-    return await db.get(Budget, (member.family_id, month_key), populate_existing=True)
+    budget = await db.get(Budget, (member.family_id, month_key), populate_existing=True)
+    audit.record(db, member, "budget.update", entity_type="budget", entity_id=month_key,
+                 summary=f"Обновлён бюджет на {month_key}: {_money(total)}")
+    return budget
 
 
 async def list_budgets(db: AsyncSession, family_id: str) -> list[Budget]:
@@ -216,6 +224,8 @@ async def create_expense(db: AsyncSession, member: Member, body: ExpenseIn) -> E
     await notifications.check_category_limit(db, expense.family_id, expense.category,
                                              expense.date.strftime("%Y-%m"), member.id)
     await notifications.debt_reminders(db, expense.family_id)
+    audit.record(db, member, "expense.create", entity_type="expense", entity_id=expense.id,
+                 summary=f"Покупка «{expense.title}» {_money(expense.amount_kop)}")
     return expense
 
 
@@ -257,6 +267,8 @@ async def update_expense(db: AsyncSession, member: Member, expense_id: str, body
         expense.paid_by = await _payer(db, member, body.paid_by)
     await db.flush()
     await notifications.debt_reminders(db, expense.family_id)
+    audit.record(db, member, "expense.update", entity_type="expense", entity_id=expense.id,
+                 summary=f"Изменена покупка «{expense.title}» {_money(expense.amount_kop)}")
     return expense
 
 
@@ -270,9 +282,12 @@ async def delete_expense(db: AsyncSession, member: Member, expense_id: str) -> N
         payment = await db.get(Payment, expense.payment_id)
         if payment:
             payment.status = "upcoming"
+    title, amount = expense.title, expense.amount_kop
     await db.delete(expense)
     await db.flush()
     await notifications.debt_reminders(db, member.family_id)
+    audit.record(db, member, "expense.delete", entity_type="expense", entity_id=expense_id,
+                 summary=f"Удалена покупка «{title}» {_money(amount)}")
 
 
 # ── Обязательные платежи ──
@@ -405,6 +420,8 @@ async def create_payment(db: AsyncSession, member: Member, body: PaymentIn) -> P
     if rule:
         await recurring.start_series(db, payment, rule)
     await db.refresh(payment, ["expense"])
+    audit.record(db, member, "payment.create", entity_type="payment", entity_id=payment.id,
+                 summary=f"Создан платёж «{payment.title}» {_money(payment.amount_kop)}")
     return payment
 
 
@@ -445,6 +462,8 @@ async def update_payment(db: AsyncSession, member: Member, payment_id: str, body
     if payment.series_id:
         await recurring.update_future(db, payment)
     await db.refresh(payment)
+    audit.record(db, member, "payment.update", entity_type="payment", entity_id=payment.id,
+                 summary=f"Изменён платёж «{payment.title}» {_money(payment.amount_kop)}")
     return payment
 
 
@@ -454,8 +473,11 @@ async def delete_payment(db: AsyncSession, member: Member, payment_id: str) -> N
         return
     if payment.status == "paid":
         raise ValidationFailed("Платёж уже оплачен. Сначала верните его в предстоящие.")
+    title, amount = payment.title, payment.amount_kop
     await db.delete(payment)
     await db.flush()
+    audit.record(db, member, "payment.delete", entity_type="payment", entity_id=payment_id,
+                 summary=f"Удалён платёж «{title}» {_money(amount)}")
 
 
 async def set_payment_paid(
@@ -495,7 +517,7 @@ async def set_payment_paid(
             ))
             shortage = payment.amount_kop - (incoming - spent)
             if shortage > 0:
-                raise Conflict(f"На общем счёте недостаточно денег: не хватает {shortage / 100:,.2f} ₽".replace(",", " "))
+                raise Conflict(f"На общем счёте недостаточно денег: не хватает {money_text(shortage)}")
             # Реальный адаптер обязан дедуплицировать операцию по стабильному payment.id.
             # Вызов остаётся под семейной и платёжной блокировками.
             await payment_gateway().execute(BankPayment.of(payment))
@@ -520,6 +542,8 @@ async def set_payment_paid(
         await db.refresh(payment, ["expense"])
         await recurring.ensure_next(db, payment)
         await notifications.debt_reminders(db, payment.family_id)
+        audit.record(db, member, "payment.pay", entity_type="payment", entity_id=payment.id,
+                     summary=f"Оплачен платёж «{payment.title}» {_money(payment.amount_kop)}")
         return payment, expense
 
     if payment.status == "upcoming":
@@ -530,6 +554,8 @@ async def set_payment_paid(
     await db.flush()
     await db.refresh(payment, ["expense"])
     await notifications.debt_reminders(db, payment.family_id)
+    audit.record(db, member, "payment.update", entity_type="payment", entity_id=payment.id,
+                 summary=f"Платёж «{payment.title}» возвращён в предстоящие")
     return payment, None
 
 
@@ -542,6 +568,8 @@ async def invoice_payment(db: AsyncSession, member: Member, payment_id: str, amo
     payment.amount_kop = amount_to_kop(amount)
     payment.invoice_issued_at = now_ms()
     await db.flush()
+    audit.record(db, member, "payment.update", entity_type="payment", entity_id=payment.id,
+                 summary=f"Получена сумма счёта «{payment.title}» {_money(payment.amount_kop)}")
     return payment
 
 
@@ -554,7 +582,7 @@ async def attempt_autopay(db: AsyncSession, payment: Payment) -> bool:
         await notifications.notify(
             db, payment.family_id, await notifications.everyone(db, payment.family_id), "autopay_limit",
             f"Счёт «{payment.title}» больше лимита — подтвердите оплату",
-            f"Счёт {payment.amount_kop / 100:,.2f} ₽, лимит {payment.limit_amount_kop / 100:,.2f} ₽".replace(",", " "),
+            f"Счёт {money_text(payment.amount_kop)}, лимит {money_text(payment.limit_amount_kop)}",
             {"paymentId": payment.id}, dedupe_key=f"autopay_limit:{payment.id}:{payment.amount_kop}")
         return False
     actor = await db.scalar(select(Member).where(
@@ -625,6 +653,8 @@ async def copy_payments_from_previous_month(db: AsyncSession, member: Member, mo
     await db.flush()
     for c in copies:
         await db.refresh(c, ["expense"])
+        audit.record(db, member, "payment.create", entity_type="payment", entity_id=c.id,
+                     summary=f"Скопирован платёж «{c.title}» {_money(c.amount_kop)}")
     return copies
 
 

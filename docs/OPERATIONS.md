@@ -109,7 +109,11 @@ Environment как выше, Deploy Backend, затем Frontend. Старые �
 | `MAX_RECORDS_PER_FAMILY` | `20000` | Расходов и, отдельно, платежей у семьи |
 | `ENABLE_DOCS` | `true` | Swagger и OpenAPI на `/api/docs` |
 | `MAX_IMPORT_BYTES` | `2097152` | Тело `POST /api/imports` (выписка в JSON) |
-| `NOTIFICATION_TTL_DAYS` | `90` | Сколько хранить уведомления |
+| `NOTIFICATION_TTL_DAYS` | `90` | Сколько хранить уведомления и письма в outbox |
+| `AUDIT_TTL_DAYS` | `365` | Сколько хранить семейный журнал действий |
+| `DATA_ENCRYPTION_KEY` | тестовый ключ только в dev/test | Base64 от 32 случайных байт, активный ключ AES-256-GCM для записи |
+| `DATA_ENCRYPTION_OLD_KEYS` | пусто | Старые base64-ключи через запятую, только для чтения во время ротации |
+| `METRICS_TOKEN` | пусто | Bearer-токен `/api/metrics`; пусто — endpoint выключен |
 | `EMAIL_BACKEND` | `outbox` | `outbox` — письма только в таблице `email_outbox`; `smtp` — отправлять |
 | `SMTP_HOST`, `SMTP_PORT`, `SMTP_USER`, `SMTP_PASSWORD`, `SMTP_STARTTLS` | —, `587`, —, —, `true` | Почтовый сервер |
 | `SMTP_FROM` | `Общий план <no-reply@example.ru>` | Отправитель |
@@ -131,6 +135,7 @@ Environment как выше, Deploy Backend, затем Frontend. Старые �
 mock без включённого OIDC, SMTP без хоста и неизвестные банковские адаптеры. `OIDC_MOCK`, `SEED_SHOWCASE`,
 HTTP callback вне localhost, открытая
 документация и локальные демонстрационные пароли сопровождаются заметными записями в журнале.
+Отсутствующий `DATA_ENCRYPTION_KEY` также пишет critical и допускается только для локальной разработки и тестов.
 
 ### frontend
 
@@ -175,6 +180,51 @@ backend пишет в stdout по строке JSON на событие:
 - Найти всё по запросу пользователя: `X-Request-ID` из ответа → поиск по `request_id`.
 - Ошибки сервера: `"level": "ERROR"` с полем `exc` (трассировка).
 - Тела запросов, токены и суммы в журнал не попадают.
+
+Отдельный бизнес-журнал хранится в `audit_events`, доступен через `GET /api/family/audit` и очищается по
+`AUDIT_TTL_DAYS`. Он записывается сервисами в транзакции операции. Summary может содержать сумму операции,
+но никогда не содержит loginId, платёжные реквизиты, токены или тело запроса.
+
+## Шифрование и ротация ключа
+
+Создайте ключ командой `openssl rand -base64 32` и передайте его как `DATA_ENCRYPTION_KEY`. Не храните ключ
+в репозитории. Для ротации:
+
+1. перенесите текущий ключ в `DATA_ENCRYPTION_OLD_KEYS`;
+2. задайте новый `DATA_ENCRYPTION_KEY` и перезапустите backend;
+3. выполните контролируемую перезапись чувствительных строк или отдельную re-encryption job;
+4. после проверки резервной копии и отсутствия старых ciphertext удалите старый ключ из списка.
+
+Формат ciphertext версионирован. В пилоте `app/encryption.py:FieldCipher` заменяется клиентом KMS/HSM банка.
+
+## Метрики Prometheus
+
+Задайте длинный случайный `METRICS_TOKEN`. Запрос:
+
+```bash
+curl -H "Authorization: Bearer $METRICS_TOKEN" https://<домен>/api/metrics
+```
+
+Метрики: `common_plan_http_requests_total`, `common_plan_http_request_duration_seconds`,
+`common_plan_sse_active`, `common_plan_background_errors_total`. Route label строится по шаблону FastAPI,
+поэтому идентификаторы семей и записей не создают высокую кардинальность. Nginx не проксирует `/api/metrics`
+без заголовка Authorization; точное значение токена проверяет backend.
+
+## Нагрузочный тест
+
+После запуска полного локального стека:
+
+```bash
+cd backend
+python tests/load/load_test.py --base-url http://127.0.0.1:18080 --families 20 --clients 40 --duration 60
+```
+
+Скрипт создаёт отдельные семьи/IP для распределения rate limit и смешивает сводку, аналитику, календарь,
+покупки и оплату. Он печатает RPS, p50/p95/p99 и долю ошибок по операциям. Для длительного теста держите
+`--families` не меньше числа активных клиентов либо временно поднимите `RATE_LIMIT_READ/WRITE` в отдельном
+тестовом окружении.
+
+Результаты прогона: _заполнить после запуска на целевом локальном стеке_.
 
 ## Масштабирование
 

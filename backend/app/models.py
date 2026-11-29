@@ -10,6 +10,7 @@ from sqlalchemy import JSON, BigInteger, Date, ForeignKey, Index, Integer, Strin
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
 from .db import Base
+from .encryption import EncryptedJson, EncryptedString
 
 
 def new_id() -> str:
@@ -54,7 +55,7 @@ class Member(Base):
     # pending — вошёл по приглашению и ждёт подтверждения владельца; active — участник
     status: Mapped[str] = mapped_column(String(8), default="active", server_default="active")
     # Прототип входа до ВТБ ID. Открытое значение доступно только самому участнику, хеш используется для поиска.
-    login_id: Mapped[str | None] = mapped_column(String(11), default=None)
+    login_id: Mapped[str | None] = mapped_column(EncryptedString(), default=None)
     login_id_hash: Mapped[str | None] = mapped_column(String(64), unique=True, index=True, default=None)
     debt_reminder_threshold_kop: Mapped[int] = mapped_column(
         BigInteger, default=100_000, server_default=text("100000")
@@ -72,6 +73,9 @@ class Member(Base):
     email_code_attempts: Mapped[int] = mapped_column(default=0, server_default=text("0"))
     # Учётная запись ВТБ ID (sub из id_token); одна учётная запись — один участник
     oidc_sub: Mapped[str | None] = mapped_column(String(255), unique=True, default=None)
+    # Фиксируем доказуемый факт согласия и версию показанного текста политики.
+    pd_consent_at: Mapped[int | None] = mapped_column(BigInteger, default=None)
+    pd_consent_version: Mapped[str | None] = mapped_column(String(20), default=None)
 
     family: Mapped[Family] = relationship(back_populates="members", lazy="joined", foreign_keys=[family_id])
 
@@ -179,7 +183,7 @@ class Payment(Base):
     provider_name: Mapped[str | None] = mapped_column(String(120), default=None)
     provider_identifier: Mapped[str | None] = mapped_column(String(120), default=None)
     limit_amount_kop: Mapped[int | None] = mapped_column(BigInteger, default=None)
-    payment_details: Mapped[dict | None] = mapped_column(JSON, default=None)
+    payment_details: Mapped[dict | None] = mapped_column(EncryptedJson(), default=None)
     invoice_issued_at: Mapped[int | None] = mapped_column(BigInteger, default=None)
 
     # Расход, в который превратился платёж (связь хранится на стороне расхода)
@@ -376,3 +380,22 @@ class IdempotencyRecord(Base):
     fingerprint: Mapped[str] = mapped_column(String(64))
     response: Mapped[dict] = mapped_column(JSON)
     created_at: Mapped[int] = mapped_column(BigInteger, default=now_ms, index=True)
+
+
+class AuditEvent(Base):
+    """Семейный журнал действий без тел запросов, токенов и платёжных реквизитов."""
+
+    __tablename__ = "audit_events"
+    __table_args__ = (Index("ix_audit_events_family_cursor", "family_id", "created_at", "id"),)
+
+    id: Mapped[str] = mapped_column(String(36), primary_key=True, default=new_id)
+    family_id: Mapped[str | None] = mapped_column(ForeignKey("families.id", ondelete="CASCADE"), index=True)
+    actor_id: Mapped[str | None] = mapped_column(ForeignKey("members.id", ondelete="SET NULL"), index=True)
+    action: Mapped[str] = mapped_column(String(64))
+    entity_type: Mapped[str | None] = mapped_column(String(40), default=None)
+    entity_id: Mapped[str | None] = mapped_column(String(36), default=None)
+    summary: Mapped[str] = mapped_column(String(300))
+    request_id: Mapped[str | None] = mapped_column(String(64), default=None)
+    created_at: Mapped[int] = mapped_column(BigInteger, default=now_ms, index=True)
+
+    actor: Mapped[Member | None] = relationship(lazy="joined", foreign_keys=[actor_id])

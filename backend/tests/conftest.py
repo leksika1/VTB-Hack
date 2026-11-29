@@ -99,6 +99,7 @@ class LocalServer:
             OIDC_ISSUER=f"{self.url}/api/mock-idp",
             OIDC_CLIENT_ID="family-budget",
             OIDC_REDIRECT_URIS="http://localhost:5173/auth/callback",
+            METRICS_TOKEN="test-metrics-token",
         )
         from app.config import get_settings
         from app.main import create_app

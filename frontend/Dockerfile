@@ -121,6 +121,20 @@ server {
         include /etc/nginx/snippets/api-headers.conf;
     }
 
+    # Метрики наружу проходят только с Bearer-заголовком; сам токен проверяет backend.
+    location = /api/metrics {
+        if ($http_authorization = "") { return 404; }
+        limit_req zone=api burst=${API_BURST} nodelay;
+        resolver 127.0.0.11 valid=10s ipv6=off;
+        set $backend_upstream ${BACKEND_UPSTREAM};
+        proxy_pass $backend_upstream;
+        proxy_set_header Host $host;
+        proxy_set_header Authorization $http_authorization;
+        proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
+        proxy_set_header X-Forwarded-Proto $scheme;
+        include /etc/nginx/snippets/api-headers.conf;
+    }
+
     location /api/ {
         limit_req zone=api burst=${API_BURST} nodelay;
         # Адрес через переменную и DNS Docker: nginx стартует, даже если бэкенд ещё не поднят

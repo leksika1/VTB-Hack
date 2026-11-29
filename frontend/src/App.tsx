@@ -12,6 +12,7 @@ import { CalendarPage } from './pages/CalendarPage';
 import { AnalyticsPage } from './pages/AnalyticsPage';
 import { FamilyPage } from './pages/FamilyPage';
 import { OnboardingPage } from './pages/OnboardingPage';
+import { PrivacyPage } from './pages/PrivacyPage';
 import { AuthCallbackPage, type OidcOutcome } from './pages/AuthCallbackPage';
 import { WaitingApprovalPage } from './pages/WaitingApprovalPage';
 import { buildInviteUrl, readInviteFromUrl } from './components/family/invite';
@@ -42,6 +43,10 @@ function useFamilySync(sessionKey: string | null) {
 }
 
 export default function App() {
+  return window.location.pathname === '/privacy' ? <PrivacyPage /> : <MainApp />;
+}
+
+function MainApp() {
   const family = useFamilyStore((s) => s.family);
   const storedTab = useUIStore((s) => s.tab);
   const tab = storedTab;

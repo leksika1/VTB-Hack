@@ -2,6 +2,7 @@
 from fastapi import APIRouter, Query, Response
 
 from ..deps import AnyMember, CurrentMember, Db
+from ..ratelimit import check_member_limit
 from ..schemas import (CodeIn, EmailIn, MeOut, NotificationOut, NotificationSettingsIn,
                        PreferencesIn, PreferencesOut)
 from ..services import me, notifications
@@ -12,6 +13,19 @@ router = APIRouter(tags=["me"])
 @router.get("/me", response_model=MeOut, summary="Мой профиль")
 async def get_me(member: AnyMember):
     return me.to_out(member)
+
+
+@router.get("/me/export", summary="Выгрузить мои персональные данные")
+async def export_me(member: CurrentMember, db: Db):
+    # Выгрузка тяжелее обычного чтения, поэтому использует лимит операций записи.
+    await check_member_limit(member.id, write=True)
+    return await me.export_data(db, member)
+
+
+@router.delete("/me", status_code=204, summary="Отозвать согласие и удалить мои данные")
+async def delete_me(member: AnyMember, db: Db):
+    await me.delete_data(db, member)
+    return Response(status_code=204)
 
 
 @router.get("/me/preferences", response_model=PreferencesOut, summary="Мои настройки общего плана")
