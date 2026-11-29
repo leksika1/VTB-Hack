@@ -24,19 +24,19 @@ export function ExpenseRow({ expense, showDate, overview = false }: {
         font="Body/Body 1 Short"
         type="button"
         onClick={() => openModal({ type: 'expenseDetails', expenseId: expense.id })}
-        className={`expense-row w-[calc(100%+1rem)] flex items-center gap-3 py-3 px-2 -mx-2 rounded-xl text-left hover:bg-surface-muted transition-colors ${overview ? 'expense-row-overview' : ''}`}
+        className={`expense-row w-full flex items-center gap-3 px-1 py-2.5 rounded-xl text-left hover:bg-surface-muted transition-colors ${overview ? 'expense-row-overview' : ''}`}
       >
-        <CategoryIcon category={expense.category} shape="square" />
+        <CategoryIcon category={expense.category} />
         <span className="flex-1 min-w-0">
-          <span className="block font-medium text-ink truncate" title={expense.title}>
+          <span className="block truncate text-[15px] font-medium text-ink" title={expense.title}>
             {expense.title}
           </span>
-          <span className="block truncate text-sm text-ink-2">
+          <span className="block truncate text-[13px] text-ink-2">
             {cfg.label}
             {showDate && `${overview ? ' · ' : ', '}${formatDateShort(expense.date)}`}
           </span>
         </span>
-        <span className="inline-flex shrink-0 items-center gap-1.5 font-semibold text-ink tabular whitespace-nowrap">
+        <span className="inline-flex shrink-0 items-center gap-1.5 text-[15px] font-semibold text-ink tabular whitespace-nowrap">
           {expense.paymentId && <Calendar size={14} className="text-ink-3" aria-label="Обязательный платёж" />}
           −{formatCurrency(expense.amount)}
         </span>
@@ -53,7 +53,7 @@ export function ExpenseList({ expenses, showDate, overview = false }: {
   overview?: boolean;
 }) {
   return (
-    <ul className="divide-y divide-line">
+    <ul className="expense-list">
       {expenses.map((e) => (
         <ExpenseRow key={e.id} expense={e} showDate={showDate} overview={overview} />
       ))}
@@ -62,7 +62,7 @@ export function ExpenseList({ expenses, showDate, overview = false }: {
 }
 
 /** History grouped by day, newest first. Expects sorted input. */
-export function ExpenseDayGroups({ expenses }: { expenses: Expense[] }) {
+export function ExpenseDayGroups({ expenses, overview = false }: { expenses: Expense[]; overview?: boolean }) {
   const groups = useMemo(() => {
     const map = new Map<string, Expense[]>();
     for (const e of expenses) {
@@ -74,14 +74,14 @@ export function ExpenseDayGroups({ expenses }: { expenses: Expense[] }) {
   }, [expenses]);
 
   return (
-    <div className="space-y-5">
+    <div className={overview ? 'expense-day-groups expense-day-groups-overview' : 'expense-day-groups space-y-5'}>
       {groups.map(([date, items]) => (
         <section key={date} aria-label={formatDayHeading(date)}>
           <div className="mb-1 flex items-baseline justify-between gap-3 px-1 py-2">
             <h3 className="text-sm font-semibold text-ink-2">{formatDayHeading(date)}</h3>
             <span className="text-sm text-ink-3 tabular">−{formatCurrency(sumAmounts(items.map((expense) => expense.amount)))}</span>
           </div>
-          <ExpenseList expenses={items} />
+          <ExpenseList expenses={items} overview={overview} />
         </section>
       ))}
     </div>

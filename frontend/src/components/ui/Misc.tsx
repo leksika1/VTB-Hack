@@ -21,7 +21,7 @@ export function Avatar({ user, size = 'md' }: { user: Pick<User, 'name' | 'color
   );
 }
 
-export function CategoryIcon({ category, size = 'md', shape = 'square' }: {
+export function CategoryIcon({ category, size = 'md', shape = 'circle' }: {
   category: ExpenseCategory;
   size?: 'sm' | 'md';
   shape?: 'circle' | 'square';
@@ -104,14 +104,14 @@ export function Badge({ tone = 'neutral', icon, children }: { tone?: BadgeTone; 
 }
 
 /** Label–value row used for calculations */
-export function AmountRow({ label, value, strong, tone, hint }: { label: ReactNode; value: string; strong?: boolean; tone?: 'danger' | 'muted'; hint?: ReactNode }) {
+export function AmountRow({ label, value, strong, tone, hint }: { label: ReactNode; value: string; strong?: boolean; tone?: 'danger' | 'muted' | 'success'; hint?: ReactNode }) {
   return (
     <div className="flex items-baseline justify-between gap-4 py-1.5">
       <div className="min-w-0">
         <span className={strong ? 'font-semibold text-ink' : 'text-ink-2'}>{label}</span>
         {hint && <div className="text-[13px] text-ink-3">{hint}</div>}
       </div>
-      <span className={`tabular whitespace-nowrap ${strong ? 'font-semibold' : ''} ${tone === 'danger' ? 'text-danger' : tone === 'muted' ? 'text-ink-2' : 'text-ink'}`}>
+      <span className={`tabular whitespace-nowrap ${strong ? 'font-semibold' : ''} ${tone === 'danger' ? 'text-danger' : tone === 'muted' ? 'text-ink-2' : tone === 'success' ? 'text-success' : 'text-ink'}`}>
         {value}
       </span>
     </div>

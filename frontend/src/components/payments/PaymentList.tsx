@@ -40,16 +40,16 @@ function PaymentRow({ payment, paidDate, overview = false }: {
       <li className="overview-payment-row">
         <button type="button" className="overview-payment-main" onClick={open}
           aria-label={`Открыть платёж «${payment.title}»`}>
-          <CategoryIcon category={payment.category} shape="square" />
+          <CategoryIcon category={payment.category} />
           <span className="min-w-0 text-left">
-            <T as="span" font="Subtitle/Subtitle 2" className="block truncate text-ink">{payment.title}</T>
+            <T as="span" font="Subtitle/Subtitle 2" className="block truncate text-[15px]! font-medium! text-ink">{payment.title}</T>
           </span>
         </button>
         <span className="overview-payment-side">
           <T as="span" font="Subtitle/Subtitle 2" className="tabular whitespace-nowrap text-ink">{formatCurrency(payment.amount)}</T>
           {canPay && <Button size="sm" variant="secondary" onClick={open}>Оплатить</Button>}
         </span>
-        <span className="overview-payment-details text-sm text-ink-2">{details.join(' · ')}</span>
+        <span className="overview-payment-details text-[13px] text-ink-2">{details.join(' · ')}</span>
       </li>
     );
   }
@@ -90,7 +90,7 @@ export function PaymentList({ payments, paidDates, overview = false }: {
   const expenses = useDataStore((state) => state.expenses);
   const actualDates = useMemo(() => paidDates ?? new Map(expenses.flatMap((expense) =>
     expense.paymentId ? [[expense.paymentId, expense.date] as const] : [])), [expenses, paidDates]);
-  return <ul className="divide-y divide-line">
+  return <ul className={overview ? 'payment-list payment-list-overview' : 'payment-list'}>
     {payments.map((payment) => <PaymentRow key={payment.id} payment={payment}
       paidDate={actualDates.get(payment.id)} overview={overview} />)}
   </ul>;

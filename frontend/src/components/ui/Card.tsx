@@ -12,7 +12,7 @@ export interface CardProps {
 export function Card({ children, className = '', as: Tag = 'section', tone = 'default' }: CardProps) {
   return (
     <Tag
-      className={`rounded-card ${tone === 'brand' ? 'brand-surface' : tone === 'accent' ? 'bg-accent-soft' : 'bg-surface'} ${className}`}
+      className={`app-card rounded-card ${tone === 'brand' ? 'brand-surface' : tone === 'accent' ? 'bg-accent-soft' : 'bg-surface'} ${className}`}
     >
       {children}
     </Tag>

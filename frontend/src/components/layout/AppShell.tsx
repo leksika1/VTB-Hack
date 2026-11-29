@@ -56,23 +56,29 @@ export function AppShell({ children }: { children: ReactNode }) {
   return (
     <div className="min-h-dvh">
       <header className="sticky top-0 z-30 app-header">
-        <div className="app-header-inner mx-auto max-w-7xl flex items-center gap-3">
-          <button type="button" onClick={() => setTab('family')} aria-label="Открыть раздел «Семья»"
-            className="product-lockup flex min-w-0 items-center gap-3 rounded-xl text-left">
-            <BrandMark size={32} />
-            <span className="desktop-product-copy min-w-0 leading-tight">
-              <T as="span" font="Subtitle/Subtitle 2" className="block whitespace-nowrap">Общий план</T>
-              <T as="span" font="Caption/Caption 1" color="Neutral/Neutral 70" className="block max-w-36 truncate" title={family?.name}>
-                {family?.name}
-              </T>
-            </span>
-            <span className="mobile-product-copy min-w-0 leading-tight">
-              <T as="span" font="Subtitle/Subtitle 2" className="block truncate" title={family?.name}>{family?.name}</T>
-              <T as="span" font="Caption/Caption 1" color="Neutral/Neutral 70" className="block truncate">
-                Общий план{family?.isDemo && ' · Демо'}
-              </T>
-            </span>
-          </button>
+        <div className="app-header-inner mx-auto flex max-w-[1200px] items-center gap-3">
+          {mobile && user ? (
+            <div className="mobile-greeting flex min-w-0 flex-1 items-center gap-2.5">
+              <ProfileDropdown user={user} mobile avatarOnly />
+              <button type="button" onClick={() => setTab('family')} aria-label="Открыть раздел «Семья»"
+                className="mobile-greeting-copy min-w-0 rounded-xl text-left">
+                <span className="block truncate text-[15px] font-semibold text-ink">Привет, {user.name}</span>
+                <span className="block truncate text-xs text-ink-2" title={family?.name}>{family?.name}</span>
+              </button>
+              {family?.isDemo && <span className="mobile-demo-badge shrink-0"><Badge tone="warning">Демо</Badge></span>}
+            </div>
+          ) : (
+            <button type="button" onClick={() => setTab('family')} aria-label="Открыть раздел «Семья»"
+              className="product-lockup flex min-w-0 items-center gap-3 rounded-xl text-left">
+              <BrandMark size={32} />
+              <span className="desktop-product-copy min-w-0 leading-tight">
+                <T as="span" font="Subtitle/Subtitle 2" className="block whitespace-nowrap">Общий план</T>
+                <T as="span" font="Caption/Caption 1" color="Neutral/Neutral 70" className="block max-w-36 truncate" title={family?.name}>
+                  {family?.name}
+                </T>
+              </span>
+            </button>
+          )}
 
           <SectionNavigation nav={NAV} tab={tab} profilePage={profilePage} onSelect={setTab} />
           <div className="header-actions flex min-w-0 items-center justify-end gap-2">
@@ -84,7 +90,7 @@ export function AppShell({ children }: { children: ReactNode }) {
                 <IconButton label={unreadNotifications > 0
                   ? `Уведомления: ${unreadNotifications} непрочитанных`
                   : 'Уведомления'}
-                  className="notification-button !size-11 !rounded-xl"
+                  className="notification-button !size-11 !rounded-full"
                   onClick={() => openModal({ type: 'notifications' })}>
                   <Bell size={20} />
                 </IconButton>
@@ -96,12 +102,12 @@ export function AppShell({ children }: { children: ReactNode }) {
                 )}
               </span>
             )}
-            {user && <ProfileDropdown user={user} mobile={mobile} />}
+            {user && !mobile && <ProfileDropdown user={user} mobile={false} />}
           </div>
         </div>
       </header>
 
-      <main className="app-main mx-auto max-w-7xl pb-[calc(6.5rem+env(safe-area-inset-bottom))] lg:pb-12">
+      <main className="app-main mx-auto max-w-[1200px] pb-[calc(6.5rem+env(safe-area-inset-bottom))] lg:pb-12">
         <div id="section-content" role="tabpanel" aria-labelledby={`section-${tab}`} hidden={profilePage}>{children}</div>
         {profilePage && (
           <div className="animate-tab-in">
@@ -154,7 +160,7 @@ function SectionNavigation({ nav, tab, profilePage, onSelect }: SectionNavigatio
               tabIndex={item.tab === tab ? 0 : -1}
               onClick={() => onSelect(item.tab)} onKeyDown={(event) => onTabKeyDown(event, index)}>
               <span className="section-tab-content">
-                <Icon size={20} aria-hidden />
+                <Icon size={24} aria-hidden />
                 <span>{item.label}</span>
               </span>
             </button>

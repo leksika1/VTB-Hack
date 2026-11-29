@@ -2,7 +2,9 @@ import { useLayoutEffect, useRef, useState, type ReactNode } from 'react';
 import { T } from '@admiral-ds/react-ui';
 import type { AccountMemberSummary, AccountSummary } from '../../types';
 import { useMonthChanged } from '../../hooks/useMonthChanged';
+import { useMonthSummary } from '../../hooks/useMonthSummary';
 import { useAccountSummary } from '../../hooks/useServerData';
+import { useDataStore } from '../../store/dataStore';
 import { useFamilyStore } from '../../store/familyStore';
 import { useUIStore } from '../../store/uiStore';
 import { formatBalance, formatCurrency, formatSigned } from '../../utils/currency';
@@ -13,6 +15,7 @@ import { Button, IconButton } from '../ui/Button';
 import { Card } from '../ui/Card';
 import { Disclosure } from '../ui/Disclosure';
 import { Calendar, Eye, Plus, Receipt, Refresh } from '../ui/icons';
+import { ProgressBar } from '../ui/ProgressBar';
 
 export function FamilyAccountCard() {
   const month = useUIStore((s) => s.monthKey);
@@ -20,6 +23,8 @@ export function FamilyAccountCard() {
   const setTab = useUIStore((s) => s.setTab);
   const openModal = useUIStore((s) => s.openModal);
   const currentUserId = useFamilyStore((s) => s.currentUserId);
+  const goal = useDataStore((s) => s.goals.find((item) => item.status !== 'archived'));
+  const monthSummary = useMonthSummary(month);
   const account = useAccountSummary(month);
   const [amountsVisible, setAmountsVisible] = useState(true);
   const own = currentUserId ? account.data?.members.find((member) => member.memberId === currentUserId) : undefined;
@@ -117,7 +122,7 @@ export function FamilyAccountCard() {
                   <dd><ConcealedAmount visible={amountsVisible}>{formatCurrency(account.data.planned)}</ConcealedAmount></dd>
                 </div>
                 <div>
-                  <dt>Вам осталось внести</dt>
+                  <dt>Вам внести</dt>
                   <dd className={due > 0 ? 'attention' : undefined}>
                     <ConcealedAmount visible={amountsVisible}>{formatCurrency(due)}</ConcealedAmount>
                   </dd>
@@ -134,6 +139,27 @@ export function FamilyAccountCard() {
           </div>
         </section>
       </Card>
+
+      {account.data && (
+        <div className="account-insights" aria-label="Главное за месяц">
+          {goal && (
+            <article className="account-insight account-insight-goal">
+              <p>Цель: {goal.title}</p>
+              <strong className="tabular">{goal.percent}%</strong>
+              <ProgressBar size="sm" value={goal.saved} max={goal.target}
+                label={`${goal.title}: накоплено ${goal.percent}%`} />
+            </article>
+          )}
+          <article className="account-insight">
+            <p>Платежи до конца месяца</p>
+            <strong className="tabular">{formatCurrency(monthSummary.reserved)}</strong>
+          </article>
+          <article className="account-insight">
+            <p>Ваша доля</p>
+            <strong className="tabular">{due > 0 ? `Внести ${formatCurrency(due)}` : 'Расчёт закрыт'}</strong>
+          </article>
+        </div>
+      )}
 
       <div className="account-actions" aria-label="Быстрые действия">
         <AccountAction icon={<Plus size={23} />} label="Добавить покупку" onClick={() => openModal({ type: 'expenseForm' })} />
@@ -236,7 +262,7 @@ function ContributionsCard({ month, summary, detailed, loading = false, error = 
                     || family?.members.find((item) => item.id === member.memberId)?.isOwner === true} />
               ))}
             </ul>
-            <div className="mt-3 border-t border-line pt-2">
+            <div className="mt-3 pt-2">
               <ContributionHistory summary={summary} />
             </div>
           </>
@@ -330,7 +356,7 @@ function ContributionHistory({ summary }: { summary: AccountSummary }) {
           {summary.contributions.map((item) => (
             <AmountRow key={item.id}
               label={family?.members.find((member) => member.id === item.memberId)?.name ?? 'Участник'}
-              value={formatSigned(item.amount)} hint={formatDateShort(item.date)} />
+              value={formatSigned(item.amount)} hint={formatDateShort(item.date)} tone="success" />
           ))}
         </div>
       ) : <p className="pt-1 text-sm text-ink-2">Пополнений в этом месяце пока нет.</p>}
