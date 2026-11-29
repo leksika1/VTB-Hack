@@ -1,7 +1,8 @@
-import { useEffect, useRef, useState, type ChangeEvent } from 'react';
+import { useEffect, useMemo, useRef, useState, type ChangeEvent } from 'react';
 import { CheckboxField, T } from '@admiral-ds/react-ui';
 import {
   confirmPersonalPurchases,
+  dismissPersonalPurchase,
   discardPersonalPurchases,
   errorMessage,
   previewCardPurchases,
@@ -17,9 +18,34 @@ import { Button } from '../ui/Button';
 import { FormError } from '../ui/Field';
 import { Card, SectionHeader } from '../ui/Card';
 import { ChoiceChip } from '../ui/ChoiceChip';
+import { Disclosure } from '../ui/Disclosure';
 
 const MAX_CSV_BYTES = 2_000_000;
 const CSV_MIME_TYPES = new Set(['text/csv', 'text/plain', 'application/vnd.ms-excel']);
+
+type SuggestedPurchase = PurchaseImport['rows'][number] & {
+  dismissed?: boolean;
+  viewCount?: number;
+  lastViewedOn?: string | null;
+};
+
+const TOP_MIN_AMOUNT = 500;
+const OBVIOUS_PERSONAL = /коф|бургер|метро|такси|яндекс\s*go/i;
+
+function rankCardRows(batch: PurchaseImport): { top: SuggestedPurchase[]; rest: SuggestedPurchase[] } {
+  const rows = (batch.rows as SuggestedPurchase[]).filter((row) =>
+    !row.duplicate && !row.error && !row.expenseId && !row.dismissed);
+  const top = rows
+    .filter((row) => (row.amount ?? 0) >= TOP_MIN_AMOUNT && !OBVIOUS_PERSONAL.test(row.description))
+    .sort((a, b) => {
+      const familyA = a.suggestedCategory === 'other' ? 1 : 2;
+      const familyB = b.suggestedCategory === 'other' ? 1 : 2;
+      return (b.amount ?? 0) * familyB - (a.amount ?? 0) * familyA;
+    })
+    .slice(0, 3);
+  const topIds = new Set(top.map((row) => row.id));
+  return { top, rest: rows.filter((row) => !topIds.has(row.id)) };
+}
 
 function ImportPreview({ batch, selected, setSelected, split, setSplit, busy, onSave, emptyMessage = 'Новых покупок по карте нет' }: {
   batch: PurchaseImport;
@@ -80,10 +106,10 @@ function ImportPreview({ batch, selected, setSelected, split, setSplit, busy, on
 export function PersonalCardPurchases() {
   const month = useUIStore((state) => state.monthKey);
   const toast = useUIStore((state) => state.addToast);
+  const openModal = useUIStore((state) => state.openModal);
   const confirm = useAsyncAction(confirmPersonalPurchases);
+  const hide = useAsyncAction(dismissPersonalPurchase);
   const [batch, setBatch] = useState<PurchaseImport | null>(null);
-  const [selected, setSelected] = useState<string[]>([]);
-  const [split, setSplit] = useState(true);
   const [loading, setLoading] = useState(() => month <= toMonthKey());
   const [loadError, setLoadError] = useState<string | null>(null);
   const [refreshKey, setRefreshKey] = useState(0);
@@ -100,28 +126,100 @@ export function PersonalCardPurchases() {
     return () => { current = false; };
   }, [month, refreshKey]);
 
-  const save = async () => {
-    if (!batch || !selected.length) return;
-    const result = await confirm.run(batch, selected, split);
-    if (!result.ok) return;
-    toast(`Расходов добавлено: ${result.value}`);
+  const suggestions = useMemo(() => batch ? rankCardRows(batch) : { top: [], rest: [] }, [batch]);
+
+  const reload = () => {
     setBatch(null);
-    setSelected([]);
     setLoadError(null);
     setLoading(true);
     setRefreshKey((value) => value + 1);
   };
+
+  const addToBudget = async (row: SuggestedPurchase) => {
+    if (!batch) return;
+    const result = await confirm.run(batch, [row.id], true);
+    if (!result.ok) return;
+    toast(`«${row.description || 'Покупка'}» добавлена в общий бюджет`);
+    reload();
+  };
+
+  const makePayment = (row: SuggestedPurchase) => {
+    openModal({
+      type: 'paymentForm',
+      prefill: {
+        title: row.description || 'Платёж',
+        amount: row.amount ?? undefined,
+        category: row.suggestedCategory,
+        dueDate: row.date ?? undefined,
+      },
+    });
+  };
+
+  const dismiss = async (row: SuggestedPurchase) => {
+    if (!batch) return;
+    const result = await hide.run(batch.id, row.id);
+    if (!result.ok) return;
+    setBatch(result.value);
+    toast('Предложение скрыто');
+  };
+
+  const busy = confirm.pending || hide.pending || loading;
 
   return (
     <Card className="min-w-0 p-5">
       <SectionHeader title="Мои покупки по карте ВТБ" subtitle="Видны только вам, пока вы их не добавите" />
       {loading && !batch && <p className="py-2 text-ink-2" role="status">Загружаем покупки…</p>}
       {!loading && !batch && !loadError && <p className="py-2 text-ink-2">Новых покупок по карте нет</p>}
-      {batch && <ImportPreview batch={batch} selected={selected} setSelected={setSelected}
-        split={split} setSplit={setSplit} busy={confirm.pending || loading} onSave={save} />}
-      {(loadError || confirm.error) && <FormError>{loadError || confirm.error}</FormError>}
+      {batch && suggestions.top.length > 0 && <div className="space-y-3">
+        <p className="text-sm text-ink-2">Сначала показываем крупные покупки, похожие на общие семейные траты.</p>
+        <ul className="space-y-3">
+          {suggestions.top.map((row) => <CardSuggestion key={row.id} row={row} busy={busy}
+            onBudget={() => addToBudget(row)} onPayment={() => makePayment(row)} onDismiss={() => dismiss(row)} />)}
+        </ul>
+        {suggestions.rest.length > 0 && <Disclosure title={`Ещё ${suggestions.rest.length} покупок`}>
+          <ul className="space-y-3 pt-2">
+            {suggestions.rest.map((row) => <CardSuggestion key={row.id} row={row} busy={busy}
+              onBudget={() => addToBudget(row)} onPayment={() => makePayment(row)} onDismiss={() => dismiss(row)} />)}
+          </ul>
+        </Disclosure>}
+      </div>}
+      {batch && suggestions.top.length === 0 && suggestions.rest.length > 0 && <Disclosure title={`Ещё ${suggestions.rest.length} покупок`}>
+        <ul className="space-y-3 pt-2">
+          {suggestions.rest.map((row) => <CardSuggestion key={row.id} row={row} busy={busy}
+            onBudget={() => addToBudget(row)} onPayment={() => makePayment(row)} onDismiss={() => dismiss(row)} />)}
+        </ul>
+      </Disclosure>}
+      {batch && suggestions.top.length === 0 && suggestions.rest.length === 0
+        && <p className="py-2 text-ink-2">Новых покупок по карте нет</p>}
+      {(loadError || confirm.error || hide.error) && <FormError>{loadError || confirm.error || hide.error}</FormError>}
     </Card>
   );
+}
+
+function CardSuggestion({ row, busy, onBudget, onPayment, onDismiss }: {
+  row: SuggestedPurchase;
+  busy: boolean;
+  onBudget: () => void;
+  onPayment: () => void;
+  onDismiss: () => void;
+}) {
+  return <li className="rounded-control border border-line bg-surface-muted p-3">
+    <div className="flex min-w-0 items-start justify-between gap-3">
+      <div className="min-w-0">
+        <T as="p" font="Subtitle/Subtitle 2" className="wrap-anywhere text-ink">{row.description || 'Операция по карте'}</T>
+        <div className="mt-1 flex flex-wrap gap-x-3 gap-y-1 text-sm text-ink-2">
+          {row.date && <time dateTime={row.date}>{formatDateShort(row.date)}</time>}
+          <span>{CATEGORIES[row.suggestedCategory].label}</span>
+        </div>
+      </div>
+      <strong className="shrink-0 tabular text-ink">{row.amount !== null && formatCurrency(row.amount)}</strong>
+    </div>
+    <div className="mt-3 flex flex-wrap gap-2">
+      <Button size="sm" disabled={busy} onClick={onBudget}>В общий бюджет</Button>
+      <Button size="sm" variant="secondary" disabled={busy} onClick={onPayment}>Сделать платежом</Button>
+      <Button size="sm" variant="ghost" disabled={busy} onClick={onDismiss}>Скрыть</Button>
+    </div>
+  </li>;
 }
 
 export function OtherBankPurchases() {
@@ -182,7 +280,7 @@ export function OtherBankPurchases() {
         subtitle="Загрузите CSV с колонками «Дата», «Сумма», «Описание» и, если есть, MCC. Траты должны быть с минусом." />
       {!batch && (
         <div className="text-sm">
-          <input ref={fileInput} type="file" accept=".csv,text/csv,text/plain,application/vnd.ms-excel" disabled={busy} hidden onChange={readFile} />
+          <input id="records-csv-import" ref={fileInput} type="file" accept=".csv,text/csv,text/plain,application/vnd.ms-excel" disabled={busy} hidden onChange={readFile} />
           <div className="flex flex-wrap items-center gap-2">
             <Button size="sm" variant="secondary" disabled={busy} onClick={() => fileInput.current?.click()}>Выбрать файл</Button>
             <span role="status" className="min-w-0 wrap-anywhere text-ink-2">{fileName || 'Файл не выбран'}</span>

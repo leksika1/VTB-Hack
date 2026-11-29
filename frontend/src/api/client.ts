@@ -998,6 +998,13 @@ export function errorMessage(error: unknown): string {
   return 'Что-то пошло не так. Попробуйте ещё раз.';
 }
 
+/** Скрыть предложение из черновика импорта; сервер запоминает выбор для следующих черновиков. */
+export function dismissPersonalPurchase(importId: string, lineId: string): Promise<PurchaseImport> {
+  return request(`/imports/${encodeURIComponent(importId)}/lines/${encodeURIComponent(lineId)}/dismiss`, {
+    method: 'POST',
+  });
+}
+
 /* === Поток A: подробности целей === */
 export interface GoalContribution {
   id: string;

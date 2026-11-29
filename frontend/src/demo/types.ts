@@ -129,6 +129,9 @@ export interface DemoImportRow {
   error: string | null;
   expenseId: string | null;
   fingerprint: string | null;
+  dismissed?: boolean;
+  viewCount?: number;
+  lastViewedOn?: string | null;
 }
 
 export interface DemoImport {
