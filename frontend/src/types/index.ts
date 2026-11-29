@@ -1,6 +1,7 @@
 /* ── Domain types for the family finance tracker ── */
 
-export type ExpenseCategory = 'food' | 'housing' | 'transport' | 'kids' | 'other';
+export type BuiltinExpenseCategory = 'food' | 'housing' | 'transport' | 'kids' | 'other';
+export type ExpenseCategory = BuiltinExpenseCategory | `custom:${string}`;
 
 /** In v2 every confirmed person is an equal family member. */
 export type Role = 'member';
@@ -322,3 +323,11 @@ export interface Toast {
 }
 
 export type Tab = 'overview' | 'records' | 'analytics' | 'calendar' | 'family';
+
+/** Элемент общего семейного справочника категорий. */
+export interface FamilyCategory {
+  key: ExpenseCategory;
+  name: string;
+  color: string;
+  builtin: boolean;
+}

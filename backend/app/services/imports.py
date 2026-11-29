@@ -15,7 +15,7 @@ from ..errors import Conflict, NotFound, ValidationFailed
 from ..models import CategoryRule, Expense, ImportRow, Member, StatementImport, now_ms
 from ..schemas import ImportConfirmIn, ImportIn
 from ..statement import StatementError, clean_text, fingerprints, normalize, parse_statement, suggest_category
-from ..validation import CATEGORIES
+from ..validation import validate_category
 from . import finance, notifications
 
 MAX_PENDING_IMPORTS = 5
@@ -203,8 +203,7 @@ async def confirm(db: AsyncSession, member: Member, import_id: str, body: Import
         if row.error or row.duplicate or row.dismissed or (choice and not choice.include):
             continue
         category = (choice.category if choice and choice.category else row.suggested_category)
-        if category not in CATEGORIES:
-            raise ValidationFailed("Выберите категорию", "rows")
+        category = await validate_category(db, member.family_id, category, "rows")
         to_import.append((row, category, choice.account_mode if choice else None))
     await finance.check_capacity(db, Expense, member.family_id, adding=len(to_import))
 

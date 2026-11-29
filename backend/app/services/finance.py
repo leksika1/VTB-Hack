@@ -15,7 +15,6 @@ from ..schemas import BudgetIn, ExpenseIn, PaymentIn
 from ..validation import (
     CATEGORIES,
     amount_to_kop,
-    check_category,
     check_month_key,
     money_text,
     clean_name,
@@ -23,6 +22,7 @@ from ..validation import (
     month_bounds,
     parse_date,
     shift_month,
+    validate_category,
 )
 
 AUTOPAY_CATALOG = {
@@ -53,10 +53,13 @@ def autopay_catalog() -> dict:
 async def save_budget(db: AsyncSession, member: Member, month_key: str, body: BudgetIn) -> Budget:
     check_month_key(month_key)
     total = amount_to_kop(body.total_amount, "total")
-    unknown = set(body.category_plans) - set(CATEGORIES)
-    if unknown:
-        raise ValidationFailed("Неизвестная категория", sorted(unknown)[0])
-    plans = {c: amount_to_kop(body.category_plans.get(c, 0), c, allow_zero=True) for c in CATEGORIES}
+    for category in body.category_plans:
+        if category not in CATEGORIES:
+            if not category.startswith("custom:"):
+                raise ValidationFailed("Неизвестная категория", category)
+            await validate_category(db, member.family_id, category, category)
+    keys = [*CATEGORIES, *(key for key in body.category_plans if key not in CATEGORIES)]
+    plans = {c: amount_to_kop(body.category_plans.get(c, 0), c, allow_zero=True) for c in keys}
     if sum(plans.values()) > total:
         raise ValidationFailed("Сумма лимитов больше общего бюджета", "total")
 
@@ -206,7 +209,7 @@ async def create_expense(db: AsyncSession, member: Member, body: ExpenseIn) -> E
         family_id=member.family_id,
         title=clean_title(body.title),
         amount_kop=amount,
-        category=check_category(body.category),
+        category=await validate_category(db, member.family_id, body.category),
         date=on,
         author_id=member.id,
         paid_by=await _payer(db, member, body.paid_by),
@@ -242,7 +245,7 @@ async def update_expense(db: AsyncSession, member: Member, expense_id: str, body
     on = parse_date(body.date)
     expense.title = clean_title(body.title)
     expense.amount_kop = amount
-    expense.category = check_category(body.category)
+    expense.category = await validate_category(db, member.family_id, body.category)
     expense.date = on
     mode = body.account_mode if body.account_mode is not None else expense.account_mode
     split_provided = any(name in body.model_fields_set for name in
@@ -403,7 +406,7 @@ async def create_payment(db: AsyncSession, member: Member, body: PaymentIn) -> P
         family_id=member.family_id,
         title=clean_title(body.title),
         amount_kop=amount,
-        category=check_category(body.category),
+        category=await validate_category(db, member.family_id, body.category),
         due_date=parse_date(body.due_date, "dueDate"),
         account_mode=account_mode,
         source="shared", split_mode=split_mode, split_members=members, split_shares=shares,
@@ -441,7 +444,7 @@ async def update_payment(db: AsyncSession, member: Member, payment_id: str, body
     rule = _recurrence_rule(body, payment)
     payment.title = clean_title(body.title)
     payment.amount_kop = amount
-    payment.category = check_category(body.category)
+    payment.category = await validate_category(db, member.family_id, body.category)
     payment.due_date = due
     payment.account_mode, payment.source = account_mode, "shared"
     payment.split_mode, payment.split_members, payment.split_shares = split_mode, members, shares

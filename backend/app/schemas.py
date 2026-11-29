@@ -307,7 +307,10 @@ class BudgetOut(Schema):
             family_id=b.family_id,
             month_key=b.month_key,
             total_amount=kop_to_amount(b.total_kop),
-            category_plans={c: kop_to_amount(b.category_plans_kop.get(c, 0)) for c in CATEGORIES},
+            category_plans={
+                **{c: kop_to_amount(b.category_plans_kop.get(c, 0)) for c in CATEGORIES},
+                **{c: kop_to_amount(value) for c, value in b.category_plans_kop.items() if c not in CATEGORIES},
+            },
             updated_at=b.updated_at,
         )
 
@@ -824,3 +827,21 @@ class ErrorOut(Schema):
 
 
 StateOut.model_rebuild()
+
+
+# ── Поток C: семейные категории ──
+
+
+class CategoryCreateIn(Schema):
+    name: str = Field(max_length=100)
+
+
+class CategoryUpdateIn(Schema):
+    name: str = Field(max_length=100)
+
+
+class FamilyCategoryOut(Schema):
+    key: str
+    name: str
+    color: str
+    builtin: bool

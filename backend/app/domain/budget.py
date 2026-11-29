@@ -78,16 +78,22 @@ def compute_month_summary(
     upcoming = [p for p in payments if p.status == "upcoming"]
     paid = [p for p in payments if p.status == "paid"]
 
-    spent_by = dict.fromkeys(CATEGORIES, 0)
+    plans = budget.category_plans_kop if budget else {}
+    category_keys = list(dict.fromkeys((
+        *CATEGORIES,
+        *plans,
+        *(e.category for e in expenses),
+        *(p.category for p in upcoming),
+    )))
+    spent_by = dict.fromkeys(category_keys, 0)
     for e in expenses:
         spent_by[e.category] += e.amount_kop
-    reserved_by = dict.fromkeys(CATEGORIES, 0)
+    reserved_by = dict.fromkeys(category_keys, 0)
     for p in upcoming:
         reserved_by[p.category] += p.amount_kop
 
-    plans = budget.category_plans_kop if budget else {}
     categories = []
-    for key in CATEGORIES:
+    for key in category_keys:
         plan = plans.get(key, 0)
         spent, reserved = spent_by[key], reserved_by[key]
         categories.append(
@@ -105,7 +111,7 @@ def compute_month_summary(
     total = budget.total_kop if budget else 0
     spent = sum(c.spent for c in categories)
     reserved = sum(c.reserved for c in categories)
-    allocated = sum(plans.get(k, 0) for k in CATEGORIES)
+    allocated = sum(plans.get(k, 0) for k in category_keys)
     return MonthSummary(
         month_key=month_key,
         has_budget=budget is not None,

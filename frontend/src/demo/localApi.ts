@@ -1,5 +1,6 @@
 import { ApiError } from '../api/errors';
 import type {
+  BuiltinExpenseCategory,
   ExpenseCategory,
   PaymentDetails,
   RecurrenceFrequency,
@@ -28,6 +29,7 @@ import {
   rubles,
 } from './logic';
 import { getDemoState, saveDemoState } from './storage';
+import { demoCategoryKeys, handleCategoryRequest, isDemoCategory } from './categories';
 import {
   dismissImportRow,
   normalizeLegacyPaymentMethods,
@@ -45,7 +47,6 @@ import type {
 } from './types';
 import { LOCAL_DEMO_TOKEN } from './types';
 
-const CATEGORIES: ExpenseCategory[] = ['food', 'housing', 'transport', 'kids', 'other'];
 const AUTOPAY_CATALOG = {
   housing: { name: 'ЖКУ', autopayTypes: ['by_invoice', 'by_date'], identifier: { field: 'providerIdentifier', label: 'Лицевой счёт или код плательщика' } },
   mobile: { name: 'Мобильная связь', autopayTypes: ['by_balance', 'by_date'], identifier: { field: 'providerIdentifier', label: 'Номер телефона' } },
@@ -65,8 +66,10 @@ export async function handleLocalDemo(method: DemoMethod, rawPath: string, rawBo
   const url = new URL(rawPath, 'https://local.demo');
   const path = url.pathname;
   let result: unknown;
+  const categoryRequest = handleCategoryRequest(state, method, path, rawBody);
 
-  if (method === 'GET' && path === '/state') result = getState(state);
+  if (categoryRequest.handled) result = categoryRequest.result;
+  else if (method === 'GET' && path === '/state') result = getState(state);
   else if (method === 'GET' && path === '/family') result = familyOut(state);
   else if (method === 'GET' && path === '/family/audit') result = auditPage(state, url);
   else if (method === 'POST' && path === '/family/leave') result = undefined;
@@ -253,6 +256,9 @@ function recordDemoAudit(state: DemoState, method: DemoMethod, path: string, res
     summary = action === 'payment.pay' ? 'Оплачен обязательный платёж' : 'Изменён обязательный платёж';
   } else if (path.startsWith('/budgets/')) {
     action = 'budget.update'; summary = 'Обновлён месячный бюджет';
+  } else if (path.startsWith('/categories')) {
+    action = `category.${method === 'POST' ? 'create' : method === 'PATCH' ? 'update' : 'delete'}`;
+    summary = method === 'DELETE' ? 'Удалена семейная категория' : 'Изменена семейная категория';
   } else if (path === '/account/contributions') {
     action = 'contribution.create'; summary = 'Пополнен общий счёт';
   } else if (path.startsWith('/goals')) {
@@ -336,10 +342,11 @@ function saveBudget(state: DemoState, month: string, body: Body) {
   checkMonth(month);
   const totalKop = amountKop(body.totalAmount, 'total');
   const input = isRecord(body.categoryPlans) ? body.categoryPlans : {};
-  const unknown = Object.keys(input).find((category) => !CATEGORIES.includes(category as ExpenseCategory));
+  const categoryKeys = demoCategoryKeys(state);
+  const unknown = Object.keys(input).find((category) => !categoryKeys.includes(category as ExpenseCategory));
   if (unknown) fail('Неизвестная категория', unknown, 422);
   const categoryPlansKop = Object.fromEntries(
-    CATEGORIES.map((category) => [category, amountKop(input[category] ?? 0, category, true)]),
+    categoryKeys.map((category) => [category, amountKop(input[category] ?? 0, category, true)]),
   ) as Record<ExpenseCategory, number>;
   if (Object.values(categoryPlansKop).reduce((sum, value) => sum + value, 0) > totalKop) {
     fail('Сумма лимитов больше общего бюджета', 'total', 422);
@@ -364,7 +371,7 @@ function saveExpense(state: DemoState, id: string | null, body: Body) {
   }
   const title = cleanTitle(body.title);
   const amount = amountKop(body.amount);
-  const category = checkCategory(body.category);
+  const category = checkCategory(state, body.category);
   const date = checkDate(body.date);
   const paidBy = optionalString(body.paidBy) ?? existing?.paidBy ?? state.currentUserId;
   if (!state.members.some((member) => member.id === paidBy)) fail('Участник не найден', 'paidBy', 422);
@@ -418,7 +425,7 @@ function savePayment(state: DemoState, id: string | null, body: Body) {
     fail('Платёж серии можно перенести только в пределах его месяца', 'dueDate', 422);
   }
   const title = cleanTitle(body.title);
-  const category = checkCategory(body.category);
+  const category = checkCategory(state, body.category);
   const amountMode = body.amountMode === 'invoice' ? 'invoice' : 'fixed';
   const method = normalizePaymentMethod(body.paymentMethod, existing?.paymentMethod ?? 'online');
   const paymentData = validatePaymentMethod(body, amountMode, method, existing ?? null);
@@ -760,7 +767,7 @@ function confirmImport(state: DemoState, id: string, choicesRaw: unknown[]) {
     const choice = choices.get(row.id);
     if (row.error || row.duplicate || row.dismissed || choice && choice.include === false) continue;
     const category = choice?.category ?? row.suggestedCategory;
-    if (!CATEGORIES.includes(category as ExpenseCategory)) fail('Выберите категорию', 'rows', 422);
+    if (!isDemoCategory(state, category)) fail('Выберите категорию', 'rows', 422);
     const accountMode = choice?.accountMode === 'personal_split' ? 'personal_split' : 'outside';
     const split = accountMode === 'personal_split';
     const expense: DemoExpense = {
@@ -1005,8 +1012,8 @@ function cleanTitle(value: unknown): string {
   return title;
 }
 
-function checkCategory(value: unknown): ExpenseCategory {
-  if (!CATEGORIES.includes(value as ExpenseCategory)) fail('Выберите категорию', 'category', 422);
+function checkCategory(state: DemoState, value: unknown): ExpenseCategory {
+  if (!isDemoCategory(state, value)) fail('Выберите категорию', 'category', 422);
   return value as ExpenseCategory;
 }
 
@@ -1117,7 +1124,7 @@ function normalize(value: string): string {
 }
 
 function suggestCategory(description: string, mcc: string | null): ExpenseCategory {
-  const mccGroups: Partial<Record<ExpenseCategory, string[]>> = {
+  const mccGroups: Partial<Record<BuiltinExpenseCategory, string[]>> = {
     food: ['5411', '5412', '5422', '5441', '5451', '5462', '5499', '5811', '5812', '5814'],
     transport: ['4111', '4112', '4121', '4131', '4784', '5541', '5542', '5983', '7523', '7531', '7538'],
     housing: ['4900', '6513', '1520', '5200', '5211', '5712', '5719'],
@@ -1125,7 +1132,7 @@ function suggestCategory(description: string, mcc: string | null): ExpenseCatego
   };
   if (mcc) for (const [category, values] of Object.entries(mccGroups)) if (values.includes(mcc)) return category as ExpenseCategory;
   const text = description.toLowerCase();
-  const keywords: Partial<Record<ExpenseCategory, string[]>> = {
+  const keywords: Partial<Record<BuiltinExpenseCategory, string[]>> = {
     food: ['пятерочка', 'пятёрочка', 'магнит', 'перекресток', 'перекрёсток', 'вкусвилл', 'ашан', 'лента', 'дикси', 'продукт'],
     transport: ['азс', 'лукойл', 'такси', 'яндекс go', 'метро', 'мосметро', 'парковк', 'ржд'],
     housing: ['жкх', 'жку', 'коммунал', 'мосэнерго', 'аренда', 'квартплат', 'водоканал'],
