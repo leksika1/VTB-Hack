@@ -84,18 +84,28 @@ def test_audit_is_family_scoped_and_contains_no_payment_details(api, new_client)
     pending = join(new_client(), owner.invite_code, "Ожидающий")
     assert_error(pending.get("/api/family/audit"), 403, "pending_approval")
     other = create_family(new_client(), "Вторая", "Ева")
-    owner.post("/api/payments", {
+    payment = owner.post("/api/payments", {
         "title": "Телефон", "amount": 500, "category": "other", "dueDate": "2026-11-29",
         "paymentMethod": "manual", "paymentDetails": {
             "recipient": "Получатель", "method": "sbp_phone", "phone": "+79991234567", "purpose": "Связь",
         },
-    })
+    }).json()
+    assert owner.get(f"/api/payments/{payment['id']}").status_code == 200
     first = owner.get("/api/family/audit").json()
     raw = json.dumps(first, ensure_ascii=False)
     assert any(item["action"] == "payment.create" for item in first["items"])
+    assert any(item["action"] == "payment.details_view" for item in first["items"])
     assert "+79991234567" not in raw and "paymentDetails" not in raw
     second = other.get("/api/family/audit").json()
     assert all(item["actorName"] != "Анна" for item in second["items"])
+
+
+def test_public_legal_settings_have_safe_placeholders(api):
+    response = api.get("/api/legal")
+    assert response.status_code == 200
+    assert set(response.json()) == {"operatorName", "operatorContact", "policyVersion"}
+    assert response.json()["operatorName"]
+    assert response.json()["policyVersion"] == "2026-11-29"
 
 
 def test_metrics_require_bearer_token_or_are_explicitly_disabled(api):

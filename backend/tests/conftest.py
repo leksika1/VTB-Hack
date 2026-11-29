@@ -93,6 +93,7 @@ class LocalServer:
             REDIS_URL=TEST_REDIS_URL,
             MAINTENANCE_INTERVAL_SECONDS="0",
             EVENTS_HEARTBEAT_SECONDS="1",
+            SESSION_COOKIE_SECURE="false",
             LOG_LEVEL="WARNING",
             OIDC_ENABLED="true",
             OIDC_MOCK="true",

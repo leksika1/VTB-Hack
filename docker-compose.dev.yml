@@ -2,6 +2,9 @@
 # чтобы backend и тесты запускались на хосте против тех же СУБД, что в проде.
 #   docker compose -f docker-compose.yml -f docker-compose.dev.yml up -d --wait db redis
 services:
+  backend:
+    environment:
+      SESSION_COOKIE_SECURE: "false"
   db:
     ports:
       - "127.0.0.1:55432:5432"  # 5432 часто занят локальным PostgreSQL

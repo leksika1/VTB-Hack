@@ -1,20 +1,22 @@
 import { create } from 'zustand';
 import { persist } from 'zustand/middleware';
 import type { Family, User } from '../types';
+import { LOCAL_DEMO_TOKEN } from '../demo/types';
 import { createSafeLocalStorage } from '../utils/safeStorage';
 
 export interface SavedSession {
   family: Family;
   currentUserId: string | null;
-  token: string;
   unreadNotifications: number;
 }
 
 interface FamilyState {
   family: Family | null;
   currentUserId: string | null;
-  /** Токен сервера или маркер local-demo, который никогда не отправляется в сеть. */
-  token: string | null;
+  /** Признак активной браузерной сессии; серверный секрет хранится только в HttpOnly-cookie. */
+  hasSession: boolean;
+  /** Старый persisted Bearer-токен: используется один раз для перехода на cookie и не сохраняется повторно. */
+  legacyToken: string | null;
   /** Unread in-app notifications returned with GET /state. */
   unreadNotifications: number;
   /** Реальная сессия, отложенная на время локального демо. */
@@ -37,13 +39,17 @@ function isFamily(value: unknown): value is Family {
       && typeof member.color === 'string');
 }
 
-function isSavedSession(value: unknown): value is SavedSession {
-  return isRecord(value)
-    && isFamily(value.family)
-    && (typeof value.currentUserId === 'string' || value.currentUserId === null)
-    && typeof value.token === 'string'
-    && typeof value.unreadNotifications === 'number'
-    && Number.isFinite(value.unreadNotifications);
+function savedSessionOf(value: unknown): SavedSession | null {
+  if (!isRecord(value)) return null;
+  if (!isFamily(value.family)
+    || (typeof value.currentUserId !== 'string' && value.currentUserId !== null)
+    || typeof value.unreadNotifications !== 'number'
+    || !Number.isFinite(value.unreadNotifications)) return null;
+  return {
+    family: value.family,
+    currentUserId: value.currentUserId,
+    unreadNotifications: Math.max(0, Math.trunc(value.unreadNotifications)),
+  };
 }
 
 export const useFamilyStore = create<FamilyState>()(
@@ -51,7 +57,8 @@ export const useFamilyStore = create<FamilyState>()(
     (): FamilyState => ({
       family: null,
       currentUserId: null,
-      token: null,
+      hasSession: false,
+      legacyToken: null,
       unreadNotifications: 0,
       savedSession: null,
     }),
@@ -61,19 +68,28 @@ export const useFamilyStore = create<FamilyState>()(
       storage: createSafeLocalStorage<FamilyState>(),
       merge: (persisted, current) => {
         if (!isRecord(persisted)) return current;
+        const family = isFamily(persisted.family) ? persisted.family : null;
+        const oldToken = typeof persisted.token === 'string' ? persisted.token : null;
+        const oldSaved = isRecord(persisted.savedSession) ? persisted.savedSession : null;
+        const oldSavedToken = oldSaved && typeof oldSaved.token === 'string' ? oldSaved.token : null;
+        const demo = family?.isDemo === true || oldToken === LOCAL_DEMO_TOKEN;
         return {
           ...current,
-          family: isFamily(persisted.family) ? persisted.family : null,
+          family,
           currentUserId: typeof persisted.currentUserId === 'string' || persisted.currentUserId === null
             ? persisted.currentUserId
             : null,
-          token: typeof persisted.token === 'string' || persisted.token === null ? persisted.token : null,
+          hasSession: demo || persisted.hasSession === true,
+          legacyToken: oldToken && oldToken !== LOCAL_DEMO_TOKEN
+            ? oldToken
+            : oldSavedToken && oldSavedToken !== LOCAL_DEMO_TOKEN ? oldSavedToken : null,
           unreadNotifications: typeof persisted.unreadNotifications === 'number' && Number.isFinite(persisted.unreadNotifications)
             ? Math.max(0, Math.trunc(persisted.unreadNotifications))
             : 0,
-          savedSession: isSavedSession(persisted.savedSession) ? persisted.savedSession : null,
+          savedSession: savedSessionOf(persisted.savedSession),
         };
       },
+      partialize: (state) => ({ ...state, legacyToken: null }),
     }
   )
 );

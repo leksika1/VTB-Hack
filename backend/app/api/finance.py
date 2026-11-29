@@ -1,7 +1,7 @@
 from fastapi import APIRouter, Query, Request, Response
 
 from ..deps import CurrentMember, Db, IdempotencyKey, ParentMember, mark_silent
-from .. import presenters
+from .. import audit, presenters
 from ..domain.budget import check_purchase
 from ..errors import NotFound
 from ..models import Budget
@@ -117,7 +117,12 @@ async def get_payment(payment_id: str, member: CurrentMember, db: Db):
     payment = await finance._get_payment(db, member, payment_id)
     if payment is None:
         raise NotFound("Платёж не найден")
-    return PaymentOut.of(payment, detailed=True)
+    result = PaymentOut.of(payment, detailed=True)
+    if result.payment_details:
+        audit.record(db, member, "payment.details_view", entity_type="payment", entity_id=payment.id,
+                     summary="Просмотрены полные реквизиты платежа")
+        await db.commit()
+    return result
 
 
 @router.post("/payments", response_model=PaymentOut, status_code=201, tags=["payments"])

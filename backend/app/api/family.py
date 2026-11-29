@@ -23,13 +23,17 @@ from ..schemas import (
 )
 from .. import audit
 from ..services import account, families, finance, idempotency, notifications
+from ..session_cookie import clear_session_cookie, set_session_cookie
 
 router = APIRouter(tags=["family"])
 
 
 @router.post("/families", response_model=SessionOut, status_code=201, summary="Создать семью")
-async def create_family(body: CreateFamilyIn, request: Request, db: Db, _: SignupLimit, idem: IdempotencyKey = None):
-    return await families.create_family(db, body, idem, client_ip(request))
+async def create_family(body: CreateFamilyIn, request: Request, response: Response, db: Db,
+                        _: SignupLimit, idem: IdempotencyKey = None):
+    session = await families.create_family(db, body, idem, client_ip(request))
+    set_session_cookie(response, session.token)
+    return session
 
 
 @router.get("/invites/{code}", response_model=InvitePreviewOut, summary="Что за семья по приглашению")
@@ -40,9 +44,11 @@ async def invite_preview(code: str, db: Db, _: InviteLimit):
 
 @router.post("/invites/{code}/join", response_model=SessionOut, status_code=201, summary="Присоединиться")
 async def join_family(
-    code: str, body: JoinFamilyIn, request: Request, db: Db, _: InviteLimit, idem: IdempotencyKey = None
+    code: str, body: JoinFamilyIn, request: Request, response: Response, db: Db,
+    _: InviteLimit, idem: IdempotencyKey = None
 ):
     session = await families.join_family(db, code, body, idem, client_ip(request))
+    set_session_cookie(response, session.token)
     # Остальные участники увидят нового сразу (middleware.py)
     request.state.family_id = session.family.id
     request.state.member_id = session.current_user_id
@@ -67,7 +73,9 @@ async def family_audit(member: CurrentMember, db: Db, limit: int = 20, cursor: s
 @router.post("/family/leave", status_code=204, summary="Выйти из семьи")
 async def leave_family(member: AnyMember, db: Db):
     await families.leave_family(db, member)
-    return Response(status_code=204)
+    response = Response(status_code=204)
+    clear_session_cookie(response)
+    return response
 
 
 @router.post("/family/invite-code", response_model=FamilyOut, summary="Сменить код приглашения")

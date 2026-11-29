@@ -786,6 +786,12 @@ class OidcCallbackOut(Schema):
     link_token: str | None = None
 
 
+class LegalOut(Schema):
+    operator_name: str
+    operator_contact: str
+    policy_version: str
+
+
 class HealthOut(Schema):
     status: Literal["ok"]
     service: str

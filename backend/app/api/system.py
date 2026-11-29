@@ -9,13 +9,24 @@ from starlette.background import BackgroundTask
 
 from .. import db, metrics as app_metrics, realtime
 from ..config import get_settings
-from ..deps import BearerCredentials, authorization_value, resolve_member
+from ..deps import BearerCredentials, request_session_token, resolve_member
 from ..errors import PendingApproval, TooManyRequests, Unauthorized
 from ..ratelimit import check_member_limit
 from ..infra import get_redis
-from ..schemas import HealthOut, ReadyOut
+from ..schemas import HealthOut, LegalOut, ReadyOut
+from ..services.families import POLICY_VERSION
 
 router = APIRouter()
+
+
+@router.get("/legal", response_model=LegalOut, tags=["system"], summary="Публичные сведения оператора ПДн")
+async def legal():
+    settings = get_settings()
+    return LegalOut(
+        operator_name=settings.pd_operator_name.strip() or "<наименование оператора>",
+        operator_contact=settings.pd_operator_contact.strip(),
+        policy_version=POLICY_VERSION,
+    )
 
 
 @router.get("/metrics", include_in_schema=False)
@@ -67,9 +78,14 @@ async def events(request: Request, credentials: BearerCredentials):
     Клиент в ответ перечитывает `GET /api/state`. Раз в EVENTS_HEARTBEAT_SECONDS приходит комментарий `: ping`.
     """
     # Своя короткая сессия: соединение с БД не держится всё время, пока открыт поток
-    authorization = authorization_value(credentials)
+    token, via_cookie = request_session_token(request, credentials)
     async with db.session() as session:
-        member = await resolve_member(session, authorization)
+        try:
+            member = await resolve_member(session, token)
+        except Unauthorized:
+            if via_cookie:
+                request.state.clear_session_cookie = True
+            raise
     if not member.active:
         raise PendingApproval()
     family_id, member_id = member.family_id, member.id
@@ -105,7 +121,7 @@ async def events(request: Request, credentials: BearerCredentials):
             # выход или TTL закрывают уже открытый поток, не только следующий HTTP-запрос.
             try:
                 async with db.session() as session:
-                    current = await resolve_member(session, authorization)
+                    current = await resolve_member(session, token)
             except Unauthorized:
                 return False
             return current.active and current.id == member_id and current.family_id == family_id

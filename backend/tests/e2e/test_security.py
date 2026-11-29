@@ -88,6 +88,51 @@ def test_inactive_session_expires(api, needs_db):
     assert run_sql(needs_db, "SELECT count(*) FROM member_sessions WHERE member_id = $1", anna.id) == 0
 
 
+def test_session_absolute_age_expires_even_when_recently_active(api, needs_db):
+    anna = create_family(api)
+    thirty_one_days = 31 * 86_400_000
+    run_sql(needs_db, "UPDATE member_sessions SET created_at = $1 WHERE member_id = $2",
+            int(time.time() * 1000) - thirty_one_days, anna.id)
+    expired = api.get("/api/state")  # без Bearer: проверяем именно cookie-путь
+    assert_error(expired, 401, "unauthorized")
+    assert "max-age=0" in expired.headers["set-cookie"].lower()
+    assert run_sql(needs_db, "SELECT count(*) FROM member_sessions WHERE member_id = $1", anna.id) == 0
+
+
+def test_cookie_session_csrf_migration_and_logout(new_client):
+    owner_client = new_client()
+    created = owner_client.post("/api/families", json={
+        "familyName": "Cookie", "userName": "Анна", "pdConsent": True,
+    })
+    assert created.status_code == 201
+    token = created.json()["token"]
+    cookie = next(value for value in created.headers.get_list("set-cookie") if value.startswith("cp_session="))
+    lower = cookie.lower()
+    assert "httponly" in lower and "samesite=strict" in lower and "path=/api" in lower
+    assert f"max-age={get_settings().session_ttl_days * 86_400}" in lower
+    assert "secure" not in lower  # e2e/dev работают по HTTP и явно отключают этот флаг
+
+    assert owner_client.get("/api/state").status_code == 200
+    assert_error(owner_client.post("/api/family/invite-code"), 403, "csrf_failed")
+    assert_error(owner_client.post(
+        "/api/family/invite-code",
+        headers={"X-Requested-With": "common-plan", "Origin": "https://evil.example"},
+    ), 403, "csrf_failed")
+
+    # Bearer остаётся приоритетным и не требует cookie-CSRF заголовка.
+    assert owner_client.get("/api/state", headers=auth(token)).status_code == 200
+
+    migrated = new_client()
+    installed = migrated.post("/api/auth/session/cookie", headers=auth(token))
+    assert installed.status_code == 204
+    assert migrated.get("/api/state").status_code == 200
+
+    logged_out = migrated.post("/api/auth/logout", headers={"X-Requested-With": "common-plan"})
+    assert logged_out.status_code == 204
+    assert "max-age=0" in logged_out.headers["set-cookie"].lower()
+    assert_error(migrated.get("/api/state"), 401, "unauthorized")
+
+
 def test_rate_limit_on_invite_codes(new_client):
     """Перебор кодов приглашения: после RATE_LIMIT_INVITE попыток в минуту с одного IP — 429."""
     attacker = new_client()

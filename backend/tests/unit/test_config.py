@@ -51,3 +51,25 @@ def test_unsafe_cors_and_transport_configuration_fails_fast():
         ), logging.getLogger("test"))
     with pytest.raises(RuntimeError, match="SMTP_HOST"):
         validate_startup(settings(email_backend="smtp", smtp_host=""), logging.getLogger("test"))
+
+
+def test_production_requires_encryption_key():
+    with pytest.raises(RuntimeError, match="DATA_ENCRYPTION_KEY"):
+        validate_startup(settings(
+            app_env="production",
+            database_url="postgresql+asyncpg://app:strong-password@db/app",
+            redis_url="redis://:strong-password@redis/0",
+            cors_origins="https://app.example.ru",
+        ), logging.getLogger("test"))
+
+
+def test_production_accepts_safe_configuration():
+    validate_startup(settings(
+        app_env="production",
+        database_url="postgresql+asyncpg://app:strong-password@db/app",
+        redis_url="redis://:strong-password@redis/0",
+        cors_origins="https://app.example.ru",
+        data_encryption_key="MDEyMzQ1Njc4OTAxMjM0NTY3ODkwMTIzNDU2Nzg5MDE=",
+        session_cookie_secure=True,
+        metrics_token="m" * 32,
+    ), logging.getLogger("test"))

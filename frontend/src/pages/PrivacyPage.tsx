@@ -1,10 +1,29 @@
-import type { ReactNode } from 'react';
+import { useEffect, useState, type ReactNode } from 'react';
 import { T } from '@admiral-ds/react-ui';
+import { getLegalInfo, type LegalInfo } from '../api/client';
 import { BrandMark } from '../components/layout/AppShell';
 import { Button } from '../components/ui/Button';
 import { Card } from '../components/ui/Card';
+import { useFamilyStore } from '../store/familyStore';
+
+const LEGAL_PLACEHOLDER: LegalInfo = {
+  operatorName: '<наименование оператора>',
+  operatorContact: '',
+  policyVersion: '2026-11-29',
+};
 
 export function PrivacyPage() {
+  const isDemo = useFamilyStore((state) => state.family?.isDemo === true);
+  const [legal, setLegal] = useState(LEGAL_PLACEHOLDER);
+
+  useEffect(() => {
+    if (isDemo) return;
+    let active = true;
+    getLegalInfo().then((value) => active && setLegal(value)).catch(() => {});
+    return () => { active = false; };
+  }, [isDemo]);
+  const displayedLegal = isDemo ? LEGAL_PLACEHOLDER : legal;
+
   return (
     <div className="min-h-screen bg-page px-4 py-6 sm:py-10">
       <main className="mx-auto max-w-3xl">
@@ -15,11 +34,14 @@ export function PrivacyPage() {
         <Card className="space-y-6 p-5 sm:p-8">
           <div>
             <T as="h1" font="Header/H2">Политика обработки персональных данных</T>
-            <p className="mt-2 text-sm text-ink-3">Версия от 29 ноября 2026 года</p>
+            <p className="mt-2 text-sm text-ink-3">Версия {displayedLegal.policyVersion}</p>
           </div>
 
           <PolicySection title="Оператор">
-            Оператор персональных данных — &lt;наименование оператора&gt;. Реквизиты будут заполнены оператором до пилота.
+            Оператор персональных данных — {displayedLegal.operatorName}.
+            {displayedLegal.operatorContact
+              ? ` Контакт: ${displayedLegal.operatorContact}.`
+              : ' Контакт будет указан оператором до пилота.'}
           </PolicySection>
           <PolicySection title="Какие данные обрабатываются">
             Имя участника, e-mail при его подключении, идентификатор ВТБ ID (sub), сведения об операциях общего бюджета,
@@ -31,8 +53,9 @@ export function PrivacyPage() {
             данных и защиты операций. Основание обработки — согласие пользователя, подтверждаемое до создания участника.
           </PolicySection>
           <PolicySection title="Хранение">
-            В пилоте данные размещаются в инфраструктуре банка в РФ. Неактивные сессии, уведомления и почтовая очередь удаляются через
-            90 дней, записи идемпотентности — через 24 часа, неподтверждённые импорты — через 7 дней, журнал действий —
+            В пилоте данные размещаются в инфраструктуре оператора в РФ. Сессии закрываются не позднее чем через 30 дней,
+            уведомления и почтовая очередь удаляются через 90 дней, записи идемпотентности — через 24 часа,
+            неподтверждённые импорты — через 7 дней, журнал действий —
             через 365 дней. Финансовые записи семьи сохраняются, пока они нужны участникам общего бюджета.
           </PolicySection>
           <PolicySection title="Защита">
