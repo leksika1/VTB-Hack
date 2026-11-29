@@ -53,7 +53,7 @@ export function CategoryRow({ category: c }: { category: CategorySummary }) {
 
 export function CategoryList({ categories }: { categories: CategorySummary[] }) {
   return (
-    <ul className="divide-y divide-line">
+    <ul className="category-list">
       {categories.map((c) => (
         <CategoryRow key={c.key} category={c} />
       ))}

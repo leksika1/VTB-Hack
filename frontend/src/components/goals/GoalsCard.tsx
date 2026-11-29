@@ -22,7 +22,7 @@ export function GoalsCard() {
   const archived = goals.length - shown.length;
 
   return (
-    <Card className="p-5">
+    <Card className="goals-card p-5">
       <SectionHeader
         title="Цели"
         subtitle="Взносы в цели пополняют общий счёт"
@@ -33,7 +33,7 @@ export function GoalsCard() {
         }
       />
       {shown.length > 0 ? (
-        <ul className="divide-y divide-line">
+        <ul className="goal-list">
           {shown.map((g) => (
             <GoalRow key={g.id} goal={g} />
           ))}

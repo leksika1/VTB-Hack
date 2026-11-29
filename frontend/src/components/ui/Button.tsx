@@ -53,7 +53,7 @@ export function Button({
         width: fullWidth ? '100%' : undefined,
         ...style,
       }}
-      className={`app-button ${variant === 'inverse' ? 'button-on-blue ' : ''}${className}`}
+      className={`app-button app-button-${size} app-button-${variant} ${variant === 'inverse' ? 'button-on-blue ' : ''}${className}`}
       {...rest}
     >
       {children}

@@ -11,7 +11,7 @@ import { Eye, LogOut, Settings } from '../ui/icons';
 import { Presence } from '../ui/Presence';
 import { usePresenceClosing } from '../ui/presenceContext';
 
-export function ProfileDropdown({ user, mobile }: { user: User; mobile: boolean }) {
+export function ProfileDropdown({ user, mobile, avatarOnly = false }: { user: User; mobile: boolean; avatarOnly?: boolean }) {
   const settingsOpen = useUIStore((state) => state.profileOpen);
   const profileSection = useUIStore((state) => state.profileSection);
   const setSettingsOpen = useUIStore((state) => state.setProfileOpen);
@@ -88,7 +88,7 @@ export function ProfileDropdown({ user, mobile }: { user: User; mobile: boolean 
   };
 
   return (
-    <div ref={root} className="relative min-w-0" onKeyDown={handleMenuKeys}
+    <div ref={root} className="profile-dropdown relative min-w-0" onKeyDown={handleMenuKeys}
       onBlur={(event) => {
         if (menuOpen && !event.currentTarget.contains(event.relatedTarget)) setMenuOpen(false);
       }}>
@@ -110,7 +110,7 @@ export function ProfileDropdown({ user, mobile }: { user: User; mobile: boolean 
         aria-current={mobile && settingsOpen ? 'page' : undefined} aria-label={`Профиль: ${user.name}`}>
         <span className="!inline-flex min-w-0 max-w-full items-center gap-2">
           <Avatar user={user} size="sm" />
-          <span className="min-w-0 max-w-32 truncate max-sm:hidden">{user.name}</span>
+          {!avatarOnly && <span className="min-w-0 max-w-32 truncate max-sm:hidden">{user.name}</span>}
         </span>
       </Button>
 
