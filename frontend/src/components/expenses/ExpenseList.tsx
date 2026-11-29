@@ -28,7 +28,7 @@ export function ExpenseRow({ expense, showDate, overview = false }: {
       >
         <CategoryIcon category={expense.category} />
         <span className="flex-1 min-w-0">
-          <span className="block truncate text-[15px] font-medium text-ink" title={expense.title}>
+          <span className="block wrap-anywhere text-[15px] font-medium text-ink" title={expense.title}>
             {expense.title}
           </span>
           <span className="block truncate text-[13px] text-ink-2">

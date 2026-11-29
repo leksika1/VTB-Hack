@@ -28,8 +28,8 @@ export interface SectionHeaderProps {
 
 export function SectionHeader({ title, subtitle, action, id }: SectionHeaderProps) {
   return (
-    <div className="section-header flex flex-wrap items-start justify-between gap-x-3 gap-y-2 mb-4">
-      <div className="min-w-0 flex-[1_1_11rem]">
+    <div className="section-header flex items-start justify-between gap-x-3 mb-4">
+      <div className="min-w-0 flex-1">
         <T font="Header/H5" as="h2" id={id} className="section-title text-ink block">
           {title}
         </T>
