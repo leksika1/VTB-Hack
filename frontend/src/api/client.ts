@@ -997,3 +997,18 @@ export function errorMessage(error: unknown): string {
   if (error instanceof ApiError) return error.message;
   return 'Что-то пошло не так. Попробуйте ещё раз.';
 }
+
+/* === Поток A: подробности целей === */
+export interface GoalContribution {
+  id: string;
+  goalId: string;
+  memberId: string | null;
+  amount: number;
+  date: string;
+  createdAt: number;
+}
+
+/** История взносов в цель доступна одинаково для серверной и локальной демо-сессии. */
+export async function listGoalContributions(goalId: string): Promise<GoalContribution[]> {
+  return request<GoalContribution[]>(`/goals/${goalId}/contributions`);
+}
