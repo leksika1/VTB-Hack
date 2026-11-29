@@ -84,15 +84,17 @@ def approve(owner: Member, member: Member) -> Member:
 
 
 def until_limited(send, limit: int) -> list[httpx.Response]:
-    """Отправлять запросы, пока не придёт 429. Раньше лимита 429 быть не должно; после — сразу или почти сразу:
-    если пачка пришлась на стык минут, скользящее окно учитывает прошлую минуту с весом чуть меньше 1
-    и пропускает несколько лишних запросов. Возвращает ответы до лимита; последний ответ — 429."""
-    responses = [send(i) for i in range(limit)]
-    assert all(r.status_code != 429 for r in responses), [r.status_code for r in responses]
-    for i in range(limit, limit + limit // 4 + 5):
+    """Отправлять запросы, пока не придёт 429. Окно скользящее и общее для адреса клиента, поэтому на стыке
+    минут оно учитывает прошлую минуту с весом меньше 1: 429 может прийти на несколько запросов раньше лимита
+    (если в прошлой минуте с этого адреса уже были запросы) или позже. Допуск — четверть лимита в обе стороны.
+    Возвращает ответы до первого 429 включительно; последний ответ — 429."""
+    early = limit - limit // 4
+    responses = []
+    for i in range(limit + limit // 4 + 5):
         r = send(i)
         responses.append(r)
         if r.status_code == 429:
+            assert i >= early, [x.status_code for x in responses]
             return responses
     raise AssertionError(f"нет 429 после {len(responses)} запросов при лимите {limit}")
 
