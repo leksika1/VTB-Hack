@@ -9,7 +9,7 @@ from .. import clock
 from ..domain.forecast import Forecast, compute_forecast
 from ..domain.settlement import compute_balances, split_evenly, transfers
 from ..errors import NotFound, ValidationFailed
-from ..models import Budget, Expense, Member, Payment, Settlement
+from ..models import AccountContribution, Budget, Expense, Member, Payment, Settlement
 from ..schemas import (
     AnalyticsCategoryOut,
     AnalyticsMonthOut,
@@ -70,14 +70,37 @@ async def calendar(db: AsyncSession, family_id: str, month_key: str) -> Calendar
         Payment.family_id == family_id, Payment.status == "upcoming", Payment.source == "shared",
         Payment.due_date < end,
     ).order_by(Payment.due_date)))
-    current_balance = await account.balance_at(db, family_id, today)
+    current_balance = await account.balance_at(db, family_id, today) if end > today else 0
+    past_balances: dict[date, int] = {}
+    if start < today:
+        # Раньше каждый прошедший день делал ещё два SUM-запроса. Один начальный баланс и
+        # месячные изменения дают те же значения без N+1 (до 62 лишних запросов на календарь).
+        before_start = date.fromordinal(start.toordinal() - 1)
+        running = await account.balance_at(db, family_id, before_start)
+        contributions = list(await db.scalars(select(AccountContribution).where(
+            AccountContribution.family_id == family_id,
+            AccountContribution.date >= start,
+            AccountContribution.date < min(end, today),
+        )))
+        changes: dict[date, int] = {}
+        for row in contributions:
+            changes[row.date] = changes.get(row.date, 0) + row.amount_kop
+        for row in expenses:
+            if row.date < today and (row.source == "shared" or row.account_mode in {"shared_split", "shared_common"}):
+                changes[row.date] = changes.get(row.date, 0) - row.amount_kop
+        for day_number in range(1, month_calendar.monthrange(start.year, start.month)[1] + 1):
+            on = date(start.year, start.month, day_number)
+            if on >= today:
+                break
+            running += changes.get(on, 0)
+            past_balances[on] = running
     days = []
     for day_number in range(1, month_calendar.monthrange(start.year, start.month)[1] + 1):
         on = date(start.year, start.month, day_number)
         day_expenses = [row for row in expenses if row.date == on]
         day_payments = [row for row in month_payments if row.due_date == on]
         if on < today:
-            balance = await account.balance_at(db, family_id, on)
+            balance = past_balances[on]
         else:
             planned = sum(row.amount_kop for row in projected if max(row.due_date, today) <= on)
             balance = current_balance - planned

@@ -3,7 +3,7 @@ import { useMemo } from 'react';
 import { Calendar, ChevronRight } from '../ui/icons';
 import type { Expense } from '../../types';
 import { CATEGORIES } from '../../utils/categories';
-import { formatCurrency } from '../../utils/currency';
+import { formatCurrency, sumAmounts } from '../../utils/currency';
 import { formatDateShort, formatDayHeading } from '../../utils/date';
 import { useUIStore } from '../../store/uiStore';
 import { CategoryIcon } from '../ui/Misc';
@@ -79,7 +79,7 @@ export function ExpenseDayGroups({ expenses }: { expenses: Expense[] }) {
         <section key={date} aria-label={formatDayHeading(date)}>
           <div className="mb-1 flex items-baseline justify-between gap-3 px-1 py-2">
             <h3 className="text-sm font-semibold text-ink-2">{formatDayHeading(date)}</h3>
-            <span className="text-sm text-ink-3 tabular">−{formatCurrency(items.reduce((s, e) => s + e.amount, 0))}</span>
+            <span className="text-sm text-ink-3 tabular">−{formatCurrency(sumAmounts(items.map((expense) => expense.amount)))}</span>
           </div>
           <ExpenseList expenses={items} />
         </section>

@@ -13,8 +13,8 @@ export function useAsyncAction<A extends unknown[], R>(action: (...args: A) => P
   const inFlight = useRef(false);
 
   const run = useCallback(
-    async (...args: A): Promise<{ ok: true; value: R } | { ok: false }> => {
-      if (inFlight.current) return { ok: false };
+    async (...args: A): Promise<{ ok: true; value: R } | { ok: false; error: unknown | null }> => {
+      if (inFlight.current) return { ok: false, error: null };
       inFlight.current = true;
       setPending(true);
       setError(null);
@@ -25,7 +25,7 @@ export function useAsyncAction<A extends unknown[], R>(action: (...args: A) => P
       } catch (e) {
         setError(errorMessage(e));
         setErrorField(e instanceof ApiError ? e.field ?? null : null);
-        return { ok: false };
+        return { ok: false, error: e };
       } finally {
         inFlight.current = false;
         setPending(false);

@@ -82,6 +82,17 @@ class ReceiptOut(Schema):
     duplicate_of: str | None
 
 
+class PaymentDetailsIn(Schema):
+    recipient: str = Field(max_length=120)
+    method: Literal["sbp_phone", "card", "bank_account", "uin"]
+    phone: str | None = Field(default=None, max_length=40)
+    card_number: str | None = Field(default=None, max_length=40)
+    account: str | None = Field(default=None, max_length=40)
+    bic: str | None = Field(default=None, max_length=20)
+    uin: str | None = Field(default=None, max_length=40)
+    purpose: str = Field(max_length=200)
+
+
 class PaymentIn(Schema):
     title: str = Field(max_length=500)
     amount: float = 0
@@ -106,7 +117,7 @@ class PaymentIn(Schema):
     provider_name: str | None = Field(default=None, max_length=120)
     provider_identifier: str | None = Field(default=None, max_length=120)
     limit_amount: float | None = None
-    payment_details: dict | None = None
+    payment_details: PaymentDetailsIn | None = None
 
 
 class InvoiceIn(Schema):
@@ -220,7 +231,7 @@ class FamilyOut(Schema):
     @classmethod
     def of(cls, f: models.Family, viewer: models.Member) -> "FamilyOut":
         if not viewer.active:
-            return cls(id=f.id, name=f.name, owner_id=f.owner_id, is_owner=False, invite_code=None,
+            return cls(id=f.id, name=f.name, owner_id=None, is_owner=False, invite_code=None,
                        child_invite_code=None, members=[UserOut.of(viewer)],
                        pending_members=[], pending=True, is_demo=False)
         return cls(
@@ -414,6 +425,23 @@ class PaymentPaidOut(Schema):
 class CopyPaymentsOut(Schema):
     added: int
     payments: list[PaymentOut]
+
+
+class AutopayIdentifierOut(Schema):
+    field: str
+    label: str
+
+
+class AutopayCategoryOut(Schema):
+    key: str
+    name: str
+    autopay_types: list[str]
+    identifier: AutopayIdentifierOut
+    required_fields: list[str]
+
+
+class AutopayCatalogOut(Schema):
+    categories: list[AutopayCategoryOut]
 
 
 class AccountContributionOut(Schema):
@@ -728,6 +756,16 @@ class OidcCallbackOut(Schema):
     status: str  # session | unlinked | linked
     session: "SessionOut | None" = None
     link_token: str | None = None
+
+
+class HealthOut(Schema):
+    status: Literal["ok"]
+    service: str
+
+
+class ReadyOut(Schema):
+    status: Literal["ok", "degraded"]
+    checks: dict[str, Literal["ok", "down"]]
 
 
 class ErrorBody(Schema):

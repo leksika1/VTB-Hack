@@ -11,6 +11,7 @@ from datetime import date, datetime
 from urllib.parse import parse_qsl
 
 from .errors import ValidationFailed
+from .validation import MAX_AMOUNT_KOP, MAX_YEAR, MIN_YEAR
 
 _BAD = "Не похоже на QR-код кассового чека"
 _TIME_RE = re.compile(r"^(\d{8})T(\d{4})(\d{2})?$")
@@ -30,9 +31,12 @@ def parse_receipt(qr: str, field: str = "qr") -> Receipt:
     if not qr or len(qr) > 512:
         raise ValidationFailed(_BAD, field)
     try:
-        params = dict(parse_qsl(qr.strip(), strict_parsing=True, max_num_fields=12))
+        pairs = parse_qsl(qr.strip(), strict_parsing=True, max_num_fields=12)
     except ValueError:
         raise ValidationFailed(_BAD, field) from None
+    params = dict(pairs)
+    if len(params) != len(pairs):
+        raise ValidationFailed(_BAD, field)
     t, s = params.get("t", ""), params.get("s", "")
     fn, i, fp = params.get("fn", ""), params.get("i", ""), params.get("fp", "")
     time_match = _TIME_RE.match(t)
@@ -44,7 +48,7 @@ def parse_receipt(qr: str, field: str = "qr") -> Receipt:
         raise ValidationFailed(_BAD, field) from None
     rub, _, kop = s.partition(".")
     amount_kop = int(rub) * 100 + int((kop + "00")[:2])
-    if amount_kop <= 0:
+    if amount_kop <= 0 or amount_kop > MAX_AMOUNT_KOP or not MIN_YEAR <= moment.year <= MAX_YEAR:
         raise ValidationFailed(_BAD, field)
     key = hashlib.sha256(f"{fn}:{i}:{fp}".encode()).hexdigest()
     return Receipt(amount_kop=amount_kop, date=moment.date(), time=moment.strftime("%H:%M"), key=key)

@@ -26,6 +26,7 @@ def test_openapi_and_docs(api):
     for expected in (
         "/api/families", "/api/invites/{code}", "/api/invites/{code}/join", "/api/family",
         "/api/family/leave", "/api/family/invite-code",
+        "/api/auth/logout",
         "/api/family/members/{member_id}/approve", "/api/family/members/{member_id}/reject",
         "/api/family/members/{member_id}/make-owner", "/api/family/invite-links",
         "/api/family/invite-links/{link_id}", "/api/state", "/api/events", "/api/ready",
@@ -38,6 +39,15 @@ def test_openapi_and_docs(api):
         assert expected in paths, expected
     assert "/api/demo" not in paths
     assert "/api/family/switch-user" not in paths
+    assert spec["components"]["securitySchemes"]["BearerAuth"] == {
+        "type": "http", "description": "Токен сессии из ответов входа или создания семьи", "scheme": "bearer"
+    }
+    expense_post = spec["paths"]["/api/expenses"]["post"]
+    assert {tuple(item) for item in expense_post["security"]} == {("BearerAuth",)}
+    assert any(parameter["name"] == "Idempotency-Key" and parameter["in"] == "header"
+               for parameter in expense_post["parameters"])
+    assert "$ref" in spec["paths"]["/api/health"]["get"]["responses"]["200"]["content"]["application/json"]["schema"]
+    assert "$ref" in spec["paths"]["/api/payments/autopay-catalog"]["get"]["responses"]["200"]["content"]["application/json"]["schema"]
     assert api.get("/api/docs").status_code == 200
 
 

@@ -30,6 +30,25 @@ def test_events_require_auth(api):
     assert_error(api.get("/api/events"), 401, "unauthorized")
 
 
+def test_pending_member_cannot_open_events(api, new_client):
+    owner = create_family(api)
+    pending = join(new_client(), owner.invite_code, "Ожидающий")
+    assert_error(pending.get("/api/events"), 403, "pending_approval")
+
+
+def test_excluded_member_stream_is_closed(api, new_client):
+    owner = create_family(api)
+    member = join(new_client(), owner, "Борис")
+    stream = EventStream(new_client(), member.token)
+    try:
+        assert stream.next() == "ready"
+        assert owner.delete(f"/api/family/members/{member.id}").status_code == 204
+        assert stream.wait_closed(5)
+        assert stream.next(0.1) is None
+    finally:
+        stream.close()
+
+
 def test_member_sees_changes_of_others(api, new_client):
     anna = create_family(api)
     boris = join(new_client(), anna)

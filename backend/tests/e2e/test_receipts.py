@@ -14,6 +14,9 @@ def test_parse_rejects_garbage(api):
     anna = create_family(api)
     for qr in ["", "hello", "t=2026&s=1&fn=1&i=1&fp=1", "t=20261021T1530&s=-5&fn=1&i=1&fp=1",
                "t=20261341T1530&s=5&fn=1&i=1&fp=1", "t=20261021T1530&s=5&fn=abc&i=1&fp=1",
+               "t=19991231T1530&s=5&fn=1&i=1&fp=1", "t=21010101T1530&s=5&fn=1&i=1&fp=1",
+               "t=20261021T1530&s=100000001&fn=1&i=1&fp=1",
+               "t=20261021T1530&t=20261022T1530&s=5&fn=1&i=1&fp=1",
                "t=20261021T1530&s=0&fn=1&i=1&fp=1", "x" * 600]:
         assert_error(anna.post("/api/receipts/parse", {"qr": qr}), 422, "validation_error", "qr")
 

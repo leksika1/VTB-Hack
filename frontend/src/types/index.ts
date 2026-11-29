@@ -62,6 +62,13 @@ export interface Me {
   vtbLinked: boolean;
   loginId?: string | null;
   isOwner?: boolean;
+  email: string | null;
+  emailVerified: boolean;
+  notifyByEmail: boolean;
+  pendingEmail: string | null;
+  debtReminderThreshold: number;
+  defaultSplit: SplitMode;
+  calendarEnabled: boolean;
 }
 
 /** Family plan for one month. A limit, not money that is guaranteed to exist. */

@@ -9,7 +9,7 @@ from fastapi.responses import HTMLResponse, RedirectResponse
 
 from .. import db as database
 from ..config import get_settings
-from ..deps import Authorization, CurrentMember, Db, resolve_member
+from ..deps import AnyMember, BearerCredentials, CurrentMember, Db, authorization_value, mark_silent, resolve_member
 from ..errors import NotFound, ValidationFailed
 from ..oidc import MockProvider, get_provider
 from ..ratelimit import SignupLimit
@@ -33,17 +33,25 @@ async def oidc_config():
 
 
 @router.post("/auth/oidc/start", response_model=OidcStartOut, summary="Начать вход или привязку ВТБ ID")
-async def oidc_start(body: OidcStartIn, _: SignupLimit, authorization: Authorization = None):
+async def oidc_start(body: OidcStartIn, _: SignupLimit, credentials: BearerCredentials):
     member = None
-    if authorization:
+    if credentials:
         async with database.session() as session:
-            member = await resolve_member(session, authorization)
+            member = await resolve_member(session, authorization_value(credentials))
     return OidcStartOut(authorization_url=await auth.start(body.intent, body.redirect_uri, member))
 
 
 @router.post("/auth/oidc/callback", response_model=OidcCallbackOut, summary="Завершить вход: код и state от банка")
 async def oidc_callback(body: OidcCallbackIn, db: Db, _: SignupLimit):
     return await auth.callback(db, body.code, body.state)
+
+
+@router.post("/auth/logout", status_code=204, summary="Завершить текущую сессию")
+async def logout(request: Request, member: AnyMember, credentials: BearerCredentials, db: Db):
+    # Выход меняет только текущую сессию и не требует обновлять семейные экраны у других участников.
+    mark_silent(request)
+    await auth.logout(db, credentials.credentials)
+    return Response(status_code=204)
 
 
 @router.delete("/me/oidc", status_code=204, tags=["me"], summary="Отвязать ВТБ ID")

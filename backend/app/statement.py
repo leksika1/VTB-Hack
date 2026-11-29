@@ -12,6 +12,8 @@ import unicodedata
 from dataclasses import dataclass
 from datetime import date, datetime
 
+from .validation import MAX_AMOUNT_KOP
+
 MAX_ROWS = 1000
 MAX_CONTENT_BYTES = 1_048_576
 
@@ -69,7 +71,8 @@ def _parse_amount(value: str) -> int | None:
         return None
     sign = -1 if raw.startswith("-") else 1
     rub, _, kop = raw.lstrip("+-").replace(",", ".").partition(".")
-    return sign * (int(rub) * 100 + int((kop + "00")[:2]))
+    amount = sign * (int(rub) * 100 + int((kop + "00")[:2]))
+    return amount if abs(amount) <= MAX_AMOUNT_KOP else None
 
 
 def parse_statement(content: str) -> ParsedStatement:

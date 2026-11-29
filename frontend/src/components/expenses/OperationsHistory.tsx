@@ -6,7 +6,7 @@ import { useMonthSummary } from '../../hooks/useMonthSummary';
 import { useUIStore } from '../../store/uiStore';
 import { useFamilyStore } from '../../store/familyStore';
 import { ALL_CATEGORIES, CATEGORIES } from '../../utils/categories';
-import { formatCurrency } from '../../utils/currency';
+import { formatCurrency, sumAmounts } from '../../utils/currency';
 import { formatMonthLower } from '../../utils/date';
 import { fuzzyMatch } from '../../utils/search';
 import { downloadFile, expensesToCsv } from '../../utils/csv';
@@ -69,7 +69,7 @@ export function OperationsHistory({ showCharts = true }: { showCharts?: boolean 
               {restricted && (
                 <div className="flex flex-wrap items-center gap-2 text-sm text-ink-2">
                   <span>Найдено {filtered.length} из {expenses.length} на сумму{' '}
-                    <span className="tabular">{formatCurrency(filtered.reduce((sum, item) => sum + item.amount, 0))}</span>
+                    <span className="tabular">{formatCurrency(sumAmounts(filtered.map((item) => item.amount)))}</span>
                   </span>
                   <TextButton type="button" dimension="s" iconStart={<CloseIcon size={16} />} text="Сбросить"
                     onClick={() => { setQuery(''); setCategories([]); }} />

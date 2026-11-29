@@ -1,15 +1,17 @@
 """Вход и привязка через ВТБ ID (docs/FEATURES.md §11). Одноразовые state и linkToken — в Redis."""
+import asyncio
 import json
 import secrets
+import time
 from urllib.parse import urlencode
 
-from sqlalchemy import select
+from sqlalchemy import delete, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from ..config import get_settings
 from ..errors import Conflict, NotFound, Unauthorized, ValidationFailed
 from ..infra import get_redis
-from ..models import Member
+from ..models import Member, MemberSession
 from ..oidc import OidcError, get_provider, pkce_challenge, validate_id_token
 from ..schemas import OidcCallbackOut
 from ..security import hash_token, normalize_login_id
@@ -17,15 +19,30 @@ from . import families
 
 STATE_TTL = 600
 LINK_TTL = 600
+LOGIN_MIN_SECONDS = 0.075
+# Через свои ссылки, чтобы тест подменял часы и ожидание только здесь, а не во всём event loop
+_monotonic = time.monotonic
+_sleep = asyncio.sleep
 
 
 async def login_by_id(db: AsyncSession, value: str):
     """Прототип входа до ВТБ ID. Одинаковый ответ не раскрывает существование ID."""
+    started = _monotonic()
     normalized = normalize_login_id(value)
     member = await db.scalar(select(Member).where(Member.login_id_hash == hash_token(normalized)))
-    if member is None or not member.present:
+    result = await families.issue_session(db, member.id) if member is not None and member.present else None
+    # И успешный, и неуспешный путь занимают не меньше одного времени: по быстрому ответу нельзя
+    # отличить существующий loginId. Распределённый IP-limit остаётся основным рубежом перебора.
+    await _sleep(max(0.0, LOGIN_MIN_SECONDS - (_monotonic() - started)))
+    if result is None:
         raise Unauthorized("Неверный ID участника")
-    return await families.issue_session(db, member.id)
+    return result
+
+
+async def logout(db: AsyncSession, token: str) -> None:
+    """Отозвать только предъявленную сессию; остальные устройства остаются авторизованы."""
+    await db.execute(delete(MemberSession).where(MemberSession.token_hash == hash_token(token)))
+    await db.commit()
 
 
 def _require_enabled() -> None:

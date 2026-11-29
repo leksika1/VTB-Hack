@@ -18,7 +18,8 @@ import { FormError } from '../ui/Field';
 import { Card, SectionHeader } from '../ui/Card';
 import { ChoiceChip } from '../ui/ChoiceChip';
 
-const MAX_CSV_BYTES = 1_000_000;
+const MAX_CSV_BYTES = 2_000_000;
+const CSV_MIME_TYPES = new Set(['text/csv', 'text/plain', 'application/vnd.ms-excel']);
 
 function ImportPreview({ batch, selected, setSelected, split, setSplit, busy, onSave, emptyMessage = 'Новых покупок по карте нет' }: {
   batch: PurchaseImport;
@@ -141,8 +142,12 @@ export function OtherBankPurchases() {
     if (!file || busy || batch) return;
     setFileName(file.name);
     setFileError('');
+    if (!file.name.toLowerCase().endsWith('.csv') || (file.type && !CSV_MIME_TYPES.has(file.type.toLowerCase()))) {
+      setFileError('Выберите файл в формате CSV');
+      return;
+    }
     if (file.size > MAX_CSV_BYTES) {
-      setFileError('Выберите CSV-файл размером до 1 МБ');
+      setFileError('Выберите CSV-файл размером до 2 МБ');
       return;
     }
     try {
@@ -177,7 +182,7 @@ export function OtherBankPurchases() {
         subtitle="Загрузите CSV с колонками «Дата», «Сумма», «Описание» и, если есть, MCC. Траты должны быть с минусом." />
       {!batch && (
         <div className="text-sm">
-          <input ref={fileInput} type="file" accept=".csv,text/csv" disabled={busy} hidden onChange={readFile} />
+          <input ref={fileInput} type="file" accept=".csv,text/csv,text/plain,application/vnd.ms-excel" disabled={busy} hidden onChange={readFile} />
           <div className="flex flex-wrap items-center gap-2">
             <Button size="sm" variant="secondary" disabled={busy} onClick={() => fileInput.current?.click()}>Выбрать файл</Button>
             <span role="status" className="min-w-0 wrap-anywhere text-ink-2">{fileName || 'Файл не выбран'}</span>

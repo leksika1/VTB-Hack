@@ -81,6 +81,28 @@ def test_payment_details_masking_and_pay_from_shared_account(api):
     paid = owner.post(f"/api/payments/{payment['id']}/pay", idem=key())
     assert paid.status_code == 200 and paid.json()["payment"]["status"] == "paid"
 
+    invalid = owner.post("/api/payments", {
+        "title": "Перевод", "amount": 1, "category": "other", "dueDate": TODAY,
+        "paymentMethod": "manual", "paymentDetails": {"recipient": "Иван\u202e",
+        "method": "card", "cardNumber": "4276000012345678", "purpose": "Оплата"},
+    }, idem=key())
+    assert_error(invalid, 422, "validation_error", "paymentDetails")
+
+
+def test_split_order_is_canonical_for_equal_remainders(api, new_client):
+    owner = create_family(api)
+    two = join(new_client(), owner, "Борис")
+    three = join(new_client(), owner, "Вера")
+    body = {
+        "title": "Порядок", "amount": 1.01, "category": "food", "date": TODAY,
+        "splitMode": "shares", "splitMembers": [three.id, two.id, owner.id],
+        "splitShares": {three.id: 3333, two.id: 3333, owner.id: 3334},
+    }
+    created = owner.post("/api/expenses", body, idem=key()).json()
+    assert created["splitMembers"] == [owner.id, two.id, three.id]
+    shares = {row["memberId"]: row["share"] for row in owner.get(f"/api/account/summary?month={TODAY[:7]}").json()["members"]}
+    assert shares == {owner.id: 0.34, two.id: 0.34, three.id: 0.33}
+
 
 def _autopay(member, title: str, kind: str, *, amount=500, limit=None):
     return member.post("/api/payments", {

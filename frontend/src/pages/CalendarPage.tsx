@@ -3,8 +3,8 @@ import { T } from '@admiral-ds/react-ui';
 import type { Payment } from '../types';
 import { useCalendar } from '../hooks/useServerData';
 import { useUIStore } from '../store/uiStore';
-import { formatBalance, formatCurrency } from '../utils/currency';
-import { formatDateShort, todayISO } from '../utils/date';
+import { formatBalance, formatCurrency, sumAmounts } from '../utils/currency';
+import { daysInMonth, firstWeekdayOffsetMonday, formatDateShort, todayISO } from '../utils/date';
 import { ExpenseList } from '../components/expenses/ExpenseList';
 import { PaymentList } from '../components/payments/PaymentList';
 import { Button } from '../components/ui/Button';
@@ -45,9 +45,8 @@ function MonthCalendar({ month }: { month: string }) {
   const isPast = selected < today;
   const upcoming = isPast ? [] : calendar.data.upcomingPayments.filter((payment) =>
     payment.status === 'upcoming' && payment.dueDate >= selected && payment.dueDate.startsWith(month));
-  const [year, monthNumber] = month.split('-').map(Number);
-  const daysInMonth = new Date(year, monthNumber, 0).getDate();
-  const offset = (new Date(year, monthNumber - 1, 1).getDay() + 6) % 7;
+  const monthLength = daysInMonth(month);
+  const offset = firstWeekdayOffsetMonday(month);
   const byDate = new Map(calendar.data.days.map((day) => [day.date, day]));
 
   return (
@@ -64,7 +63,7 @@ function MonthCalendar({ month }: { month: string }) {
         <div className="grid grid-cols-7 gap-1 text-center">
           {weekdays.map((day) => <span key={day} className="pb-2 text-sm text-ink-2">{day}</span>)}
           {Array.from({ length: offset }, (_, index) => <span key={`empty-${index}`} aria-hidden />)}
-          {Array.from({ length: daysInMonth }, (_, index) => {
+          {Array.from({ length: monthLength }, (_, index) => {
             const dayNumber = index + 1;
             const date = `${month}-${String(dayNumber).padStart(2, '0')}`;
             const day = byDate.get(date);
@@ -147,5 +146,5 @@ function CalendarSkeleton() {
 }
 
 function sumPayments(payments: Payment[]): number {
-  return payments.reduce((sum, payment) => sum + Math.round(payment.amount * 100), 0) / 100;
+  return sumAmounts(payments.map((payment) => payment.amount));
 }

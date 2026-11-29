@@ -3,6 +3,7 @@ import { persist } from 'zustand/middleware';
 import type { ExpenseCategory, Role, Tab, Toast } from '../types';
 import { toMonthKey } from '../utils/date';
 import { EXIT_MS } from '../utils/motion';
+import { createSafeLocalStorage } from '../utils/safeStorage';
 
 /** Значения из формы расхода при переносе будущей покупки в платёж. */
 export interface PaymentPrefill {
@@ -96,6 +97,13 @@ export const useUIStore = create<UIState>()(
     {
       name: 'fb-ui-v2',
       partialize: (s) => ({ theme: s.theme }),
+      storage: createSafeLocalStorage<Pick<UIState, 'theme'>>(),
+      merge: (persisted, current) => {
+        const value = typeof persisted === 'object' && persisted !== null && 'theme' in persisted
+          ? persisted.theme
+          : null;
+        return { ...current, theme: value === 'dark' || value === 'system' || value === 'light' ? value : 'light' };
+      },
     }
   )
 );

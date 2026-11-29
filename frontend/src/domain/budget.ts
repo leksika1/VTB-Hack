@@ -11,6 +11,7 @@
 import type { Expense, ExpenseCategory, MonthlyBudget, Payment } from '../types';
 import { ALL_CATEGORIES, emptyCategoryRecord } from '../utils/categories';
 import { daysFromToday } from '../utils/date';
+import { fromKopecks, toKopecks } from '../utils/currency';
 
 /** Share of the limit after which a category is «почти исчерпан» */
 export const NEAR_LIMIT_SHARE = 0.85;
@@ -82,39 +83,45 @@ export function computeMonthSummary(
   const paidPayments = monthPayments.filter((p) => p.status === 'paid');
 
   const spentBy = emptyCategoryRecord();
-  for (const e of expenses) spentBy[e.category] += e.amount;
+  for (const e of expenses) spentBy[e.category] += toKopecks(e.amount);
   const reservedBy = emptyCategoryRecord();
-  for (const p of upcomingPayments) reservedBy[p.category] += p.amount;
+  for (const p of upcomingPayments) reservedBy[p.category] += toKopecks(p.amount);
 
   const plans = budget?.categoryPlans ?? emptyCategoryRecord();
   const categories: CategorySummary[] = ALL_CATEGORIES.map((key) => {
-    const plan = plans[key] || 0;
-    const spent = round(spentBy[key]);
-    const reserved = round(reservedBy[key]);
+    const planKopecks = toKopecks(plans[key] || 0);
+    const spentKopecks = spentBy[key];
+    const reservedKopecks = reservedBy[key];
+    const plan = fromKopecks(planKopecks);
+    const spent = fromKopecks(spentKopecks);
+    const reserved = fromKopecks(reservedKopecks);
     return {
       key,
       plan,
       spent,
       reserved,
-      left: round(plan - spent - reserved),
+      left: fromKopecks(planKopecks - spentKopecks - reservedKopecks),
       status: categoryStatus(plan, spent, reserved),
       overByExpenses: plan > 0 && spent > plan,
     };
   });
 
-  const plan = budget?.totalAmount ?? 0;
-  const spent = round(categories.reduce((s, c) => s + c.spent, 0));
-  const reserved = round(categories.reduce((s, c) => s + c.reserved, 0));
-  const allocated = ALL_CATEGORIES.reduce((s, k) => s + (plans[k] || 0), 0);
+  const planKopecks = toKopecks(budget?.totalAmount ?? 0);
+  const spentKopecks = ALL_CATEGORIES.reduce((sum, key) => sum + spentBy[key], 0);
+  const reservedKopecks = ALL_CATEGORIES.reduce((sum, key) => sum + reservedBy[key], 0);
+  const allocatedKopecks = ALL_CATEGORIES.reduce((sum, key) => sum + toKopecks(plans[key] || 0), 0);
+  const plan = fromKopecks(planKopecks);
+  const spent = fromKopecks(spentKopecks);
+  const reserved = fromKopecks(reservedKopecks);
 
   return {
     hasBudget: !!budget,
     plan,
     spent,
     reserved,
-    leftByPlan: round(plan - spent),
-    freeByPlan: round(plan - spent - reserved),
-    unallocated: round(plan - allocated),
+    leftByPlan: fromKopecks(planKopecks - spentKopecks),
+    freeByPlan: fromKopecks(planKopecks - spentKopecks - reservedKopecks),
+    unallocated: fromKopecks(planKopecks - allocatedKopecks),
     categories,
     upcomingPayments,
     paidPayments,
@@ -134,8 +141,4 @@ export function problemCategories(summary: MonthSummary): CategorySummary[] {
 export function categoryShortages(summary: MonthSummary): CategorySummary[] {
   if (!summary.hasBudget) return [];
   return summary.categories.filter((c) => c.status === 'over').sort((a, b) => a.left - b.left);
-}
-
-function round(n: number): number {
-  return Math.round(n * 100) / 100;
 }

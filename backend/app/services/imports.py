@@ -9,6 +9,8 @@ from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from .. import clock
+from ..bank import CardStatementProvider
+from ..config import get_settings
 from ..errors import Conflict, NotFound, ValidationFailed
 from ..models import CategoryRule, Expense, ImportRow, Member, StatementImport, now_ms
 from ..schemas import ImportConfirmIn, ImportIn
@@ -101,6 +103,21 @@ def _card_statement(member_id: str, month_key: str) -> str:
     return "\n".join(rows) + "\n"
 
 
+class DemoCardStatementProvider:
+    async def fetch_csv(self, member_id: str, month_key: str, today: date) -> str:
+        return _card_statement(member_id, month_key)
+
+
+_demo_card_provider = DemoCardStatementProvider()
+
+
+def card_statement_provider() -> CardStatementProvider:
+    backend = get_settings().bank_statement_backend
+    if backend != "demo":
+        raise RuntimeError(f"Не установлен адаптер BANK_STATEMENT_BACKEND={backend}")
+    return _demo_card_provider
+
+
 async def create_card(db: AsyncSession, member: Member, month_key: str) -> StatementImport:
     if not 2000 <= int(month_key[:4]) <= 2100:
         raise ValidationFailed("Год должен быть от 2000 до 2100", "month")
@@ -118,7 +135,8 @@ async def create_card(db: AsyncSession, member: Member, month_key: str) -> State
         await db.refresh(latest, ["rows"])
         if latest.status == "pending" or all(row.duplicate or row.expense_id for row in latest.rows):
             return latest
-    batch = await create(db, member, ImportIn(filename=filename, content=_card_statement(member.id, month_key)))
+    content = await card_statement_provider().fetch_csv(member.id, month_key, clock.today())
+    batch = await create(db, member, ImportIn(filename=filename, content=content))
     if all(row.duplicate for row in batch.rows):
         batch.status = "confirmed"
         await db.flush()

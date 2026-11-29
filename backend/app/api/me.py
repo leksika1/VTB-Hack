@@ -24,7 +24,8 @@ async def patch_preferences(body: PreferencesIn, member: CurrentMember, db: Db):
     return await me.set_preferences(db, member, body)
 
 
-@router.put("/me/email", status_code=202, summary="Указать e-mail — придёт письмо с кодом")
+@router.put("/me/email", status_code=202, response_class=Response,
+            summary="Указать e-mail — придёт письмо с кодом")
 async def set_email(body: EmailIn, member: CurrentMember, db: Db):
     await me.request_email(db, member, body.email)
     return Response(status_code=202)

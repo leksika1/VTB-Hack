@@ -9,7 +9,7 @@ from .. import clock
 from ..errors import Conflict, Forbidden, NotFound, ValidationFailed
 from ..models import AccountContribution, Goal, GoalContribution, Member, now_ms
 from ..schemas import ContributionIn, ContributionOut, GoalIn, GoalOut
-from ..validation import amount_to_kop, kop_to_amount, month_bounds, parse_date, shift_month
+from ..validation import amount_to_kop, clean_name, kop_to_amount, month_bounds, parse_date, shift_month
 from . import notifications
 from .finance import check_capacity
 
@@ -65,11 +65,7 @@ async def to_out(db: AsyncSession, goal: Goal) -> GoalOut:
 
 
 def _clean(body: GoalIn) -> tuple[str, int, date | None]:
-    title = (body.title or "").strip()
-    if not title:
-        raise ValidationFailed("Укажите название цели", "title")
-    if len(title) > 80:
-        raise ValidationFailed("Название длиннее 80 символов", "title")
+    title = clean_name(body.title, "title", "Укажите название цели", max_len=80)
     deadline = parse_date(body.deadline, "deadline") if body.deadline else None
     if deadline and deadline < clock.today():
         raise ValidationFailed("Срок не может быть в прошлом", "deadline")

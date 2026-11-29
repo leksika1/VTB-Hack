@@ -10,6 +10,7 @@ import { familyOut } from '../demo/logic';
 import { handleLocalDemo } from '../demo/localApi';
 import { clearDemoState, getDemoState, hasStoredLocalDemo } from '../demo/storage';
 import { LOCAL_DEMO_TOKEN } from '../demo/types';
+import { safeHttpUrl } from '../utils/url';
 import { ApiError, SharedAccountShortageError } from './errors';
 import type {
   AccountContribution,
@@ -44,10 +45,14 @@ export { ApiError, SharedAccountShortageError } from './errors';
 
 const NETWORK_ERROR = 'Не удалось связаться с сервером. Проверьте подключение и попробуйте ещё раз.';
 const SESSION_EXPIRED = 'Сессия истекла. Откройте приложение заново.';
+const REQUEST_TIMEOUT = 'Сервер не ответил вовремя. Попробуйте ещё раз.';
+const REQUEST_TIMEOUT_MS = 20_000;
 
 /** Empty — same origin: /api is proxied by vite in dev and by nginx in the container */
 const API_BASE = (import.meta.env.VITE_API_URL ?? '').replace(/\/$/, '');
 const dataChangeListeners = new Set<() => void>();
+const pendingMutationKeys = new Map<string, string>();
+let sessionEpoch = 0;
 
 /** Рассылает хукам события существующего realtime-соединения и успешных изменений. */
 export function subscribeToDataChanges(listener: () => void): () => void {
@@ -74,38 +79,76 @@ async function request<T>(path: string, { method = 'GET', body, requestId, anony
     if (method !== 'GET') notifyDataChanged();
     return data as T;
   }
+  if (!anonymous && !token) throw new ApiError(SESSION_EXPIRED, undefined, 401);
+  const serializedBody = body === undefined ? undefined : JSON.stringify(body);
+  let automaticKeySignature: string | null = null;
+  let idempotencyKey = requestId;
+  if (method !== 'GET' && !idempotencyKey) {
+    automaticKeySignature = `${sessionEpoch}:${method}:${path}:${serializedBody ?? ''}`;
+    idempotencyKey = pendingMutationKeys.get(automaticKeySignature) ?? crypto.randomUUID();
+    pendingMutationKeys.set(automaticKeySignature, idempotencyKey);
+  }
+
   const headers: Record<string, string> = {};
   if (body !== undefined) headers['Content-Type'] = 'application/json';
-  if (requestId) headers['Idempotency-Key'] = requestId;
+  if (idempotencyKey) headers['Idempotency-Key'] = idempotencyKey;
   if (!anonymous) {
-    if (!token) throw new ApiError(SESSION_EXPIRED, undefined, 401);
     headers.Authorization = `Bearer ${token}`;
   }
 
+  const controller = new AbortController();
+  const timeout = window.setTimeout(() => controller.abort(), REQUEST_TIMEOUT_MS);
   let response: Response;
   try {
     response = await fetch(`${API_BASE}/api${path}`, {
       method,
       headers,
-      body: body === undefined ? undefined : JSON.stringify(body),
+      body: serializedBody,
+      signal: controller.signal,
     });
   } catch {
-    throw new ApiError(NETWORK_ERROR);
+    throw new ApiError(controller.signal.aborted ? REQUEST_TIMEOUT : NETWORK_ERROR);
+  } finally {
+    window.clearTimeout(timeout);
   }
+  if (automaticKeySignature) pendingMutationKeys.delete(automaticKeySignature);
 
   if (response.status === 204) {
     if (method !== 'GET') notifyDataChanged();
     return undefined as T;
   }
-  const data = await response.json().catch(() => null);
+  const data: unknown = await response.json().catch(() => null);
   if (!response.ok) {
     if (response.status === 401 && !anonymous) clearSession();
-    const error = data?.error;
-    if (error?.message) throw new ApiError(error.message, error.field ?? undefined, response.status);
-    throw new ApiError(response.status >= 500 ? 'Сервер временно недоступен. Попробуйте ещё раз.' : NETWORK_ERROR);
+    const error = parseErrorBody(data);
+    if (error) throw new ApiError(error.message, error.field, response.status, error.code);
+    throw new ApiError(statusErrorMessage(response.status), undefined, response.status);
   }
   if (method !== 'GET') notifyDataChanged();
   return data as T;
+}
+
+function parseErrorBody(data: unknown): { message: string; field?: string; code?: string } | null {
+  if (typeof data !== 'object' || data === null || !('error' in data)) return null;
+  const error = data.error;
+  if (typeof error !== 'object' || error === null || !('message' in error) || typeof error.message !== 'string') return null;
+  return {
+    message: error.message,
+    field: 'field' in error && typeof error.field === 'string' ? error.field : undefined,
+    code: 'code' in error && typeof error.code === 'string' ? error.code : undefined,
+  };
+}
+
+function statusErrorMessage(status: number): string {
+  if (status === 401) return SESSION_EXPIRED;
+  if (status === 403) return 'Недостаточно прав для этого действия.';
+  if (status === 404) return 'Запрошенные данные не найдены.';
+  if (status === 409) return 'Данные уже изменились. Обновите страницу и попробуйте ещё раз.';
+  if (status === 413) return 'Файл или запрос слишком большой.';
+  if (status === 422) return 'Проверьте заполненные поля.';
+  if (status === 429) return 'Слишком много запросов. Подождите и попробуйте ещё раз.';
+  if (status >= 500) return 'Сервер временно недоступен. Попробуйте ещё раз.';
+  return 'Не удалось выполнить запрос. Попробуйте ещё раз.';
 }
 
 /* ── Session ── */
@@ -129,7 +172,9 @@ interface StateResponse {
 
 function clearSession() {
   const { family, savedSession } = useFamilyStore.getState();
-  useDataStore.setState({ budgets: {}, expenses: [], payments: [], goals: [], accountContributions: [] });
+  sessionEpoch += 1;
+  pendingMutationKeys.clear();
+  resetDataState();
   // The demo copy was left or has expired: back to the real account that was open before it
   if (family?.isDemo && savedSession) {
     useFamilyStore.setState({ ...savedSession, savedSession: null });
@@ -137,6 +182,10 @@ function clearSession() {
     return;
   }
   useFamilyStore.setState({ family: null, currentUserId: null, token: null, unreadNotifications: 0, savedSession: null });
+}
+
+function resetDataState() {
+  useDataStore.setState({ budgets: {}, expenses: [], payments: [], goals: [], accountContributions: [] });
 }
 
 function applyState(state: StateResponse) {
@@ -155,15 +204,19 @@ function applyState(state: StateResponse) {
 
 /** Pending members can read /state only. */
 async function loadState(): Promise<void> {
-  const { token } = useFamilyStore.getState();
+  const epoch = sessionEpoch;
   const state = await request<StateResponse>('/state');
+  if (sessionEpoch !== epoch) return;
   const goals = state.family.pending ? [] : await request<Goal[]>('/goals');
-  if (useFamilyStore.getState().token !== token) return;
+  if (sessionEpoch !== epoch) return;
   applyState(state);
   useDataStore.setState({ goals });
 }
 
 async function startSession(session: SessionResponse): Promise<Family> {
+  sessionEpoch += 1;
+  pendingMutationKeys.clear();
+  resetDataState();
   useFamilyStore.setState({
     token: session.token,
     family: session.family,
@@ -181,12 +234,8 @@ async function startSession(session: SessionResponse): Promise<Family> {
 export async function loadInitialData(): Promise<void> {
   if (!useFamilyStore.getState().token && hasStoredLocalDemo()) {
     const state = getDemoState();
-    useFamilyStore.setState({
-      token: LOCAL_DEMO_TOKEN,
-      family: familyOut(state),
-      currentUserId: state.currentUserId,
-      unreadNotifications: 0,
-    });
+    await startSession({ token: LOCAL_DEMO_TOKEN, family: familyOut(state), currentUserId: state.currentUserId });
+    return;
   }
   if (!useFamilyStore.getState().token) {
     clearSession();
@@ -341,7 +390,13 @@ export async function leaveFamily(): Promise<void> {
 /** End the session on this device without removing the participant from the family. */
 export async function signOut(): Promise<void> {
   if (useFamilyStore.getState().family?.isDemo) return exitDemo();
-  clearSession();
+  try {
+    await request<void>('/auth/logout', { method: 'POST' });
+  } catch {
+    // Logout on this device must still work while the server is unavailable.
+  } finally {
+    clearSession();
+  }
 }
 
 /** Demo only: act as another member of the demo family */
@@ -433,6 +488,8 @@ export async function startOidc(intent: 'login' | 'link', inviteCode?: string | 
     body: { intent, redirectUri: `${window.location.origin}${OIDC_CALLBACK_PATH}` },
     anonymous: intent === 'login',
   });
+  const target = safeHttpUrl(authorizationUrl, window.location.href);
+  if (!target) throw new ApiError('Сервер вернул небезопасный адрес входа. Обратитесь в поддержку.');
   try {
     if (inviteCode) sessionStorage.setItem(RETURN_INVITE_KEY, inviteCode);
     else sessionStorage.removeItem(RETURN_INVITE_KEY);
@@ -440,7 +497,7 @@ export async function startOidc(intent: 'login' | 'link', inviteCode?: string | 
   } catch {
     /* storage is unavailable — the invite will have to be opened again */
   }
-  window.location.assign(authorizationUrl);
+  window.location.assign(target);
 }
 
 /** Invite code that was open before going to the bank (read once) */
@@ -754,7 +811,6 @@ export async function payPayment(id: string): Promise<Expense | null> {
   try {
     const result = await request<{ payment: Payment; expense: Expense | null }>(`/payments/${id}/pay`, {
       method: 'POST',
-      requestId: crypto.randomUUID(),
     });
     return applyPaymentResult(id, true, result);
   } catch (error) {
@@ -770,7 +826,7 @@ export async function payPayment(id: string): Promise<Expense | null> {
 /** Эмуляция выставленного поставщиком счёта. */
 export async function issuePaymentInvoice(id: string, amount: number): Promise<Payment> {
   const payment = await request<Payment>(`/payments/${id}/invoice`, {
-    method: 'POST', body: { amount }, requestId: crypto.randomUUID(),
+    method: 'POST', body: { amount },
   });
   useDataStore.setState((s) => ({ payments: s.payments.map((item) => (item.id === payment.id ? payment : item)) }));
   if (payment.status === 'paid') await refreshData().catch(() => {});

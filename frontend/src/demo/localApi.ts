@@ -720,7 +720,7 @@ function importOut(batch: DemoImport, withRows = true) {
 }
 
 function parseStatement(content: string): { rows: DemoImportRow[]; totalRows: number; skippedIncome: number } {
-  if (new TextEncoder().encode(content).length > 1_048_576) fail('Файл больше 1 МБ', 'content', 422);
+  if (new TextEncoder().encode(content).length > 2_000_000) fail('Файл больше 2 МБ', 'content', 422);
   const lines = content.replace(/^\uFEFF/, '').split(/\r?\n/);
   if (!lines[0]) fail('Файл пустой', 'content', 422);
   const delimiter = [';', ',', '\t'].sort((a, b) => count(lines[0], b) - count(lines[0], a))[0];
