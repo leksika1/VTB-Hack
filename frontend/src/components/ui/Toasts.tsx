@@ -19,7 +19,7 @@ export function Toasts() {
       {toasts.map((toast) => (
         <div
           key={toast.id}
-          className={`${toast.leaving ? 'animate-toast-out' : 'animate-sheet-in'} pointer-events-auto`}
+          className={`${toast.leaving ? 'animate-toast-out' : 'animate-toast-in'} pointer-events-auto`}
         >
           <StyledNotificationItem
             className="app-toast"

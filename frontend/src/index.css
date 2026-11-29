@@ -238,6 +238,10 @@ input[type='number']::-webkit-inner-spin-button {
   from { opacity: 1; transform: none; }
   to { opacity: 0; transform: translateY(12px) scale(0.96); }
 }
+@keyframes toast-in {
+  from { opacity: 0; transform: translateY(12px) scale(0.98); }
+  to { opacity: 1; transform: none; }
+}
 /* Month carousel: incoming slide enters from the side it was navigated to, outgoing leaves the other way */
 @keyframes slide-in-next { from { opacity: .7; transform: translateX(8px); } to { opacity: 1; transform: none; } }
 @keyframes slide-in-prev { from { opacity: .7; transform: translateX(-8px); } to { opacity: 1; transform: none; } }
@@ -264,6 +268,7 @@ input[type='number']::-webkit-inner-spin-button {
 
 .animate-fade-in { animation: fade-in 200ms var(--ease-out) both; }
 .animate-tab-in { animation: tab-in var(--dur-tab) var(--ease-out) both; }
+.animate-toast-in { animation: toast-in var(--dur-exit) var(--ease-out) both; }
 .animate-toast-out { animation: toast-out var(--dur-exit) ease-in both; }
 
 @keyframes profile-panel-in {
@@ -448,6 +453,24 @@ input[type='number']::-webkit-inner-spin-button {
 .welcome-goal-icon { display: grid; place-items: center; border-radius: var(--radius-control); width: 46px; height: 46px; color: var(--accent-ink); background: var(--accent-soft); }
 .welcome-panel { display: flex; flex-direction: column; justify-content: center; background: var(--surface); }
 .welcome-panel > button { align-self: flex-start; }
+.welcome-switch-link {
+  display: block;
+  width: 100%;
+  min-height: 40px;
+  padding: 8px 4px;
+  border: 0;
+  color: var(--ink-2);
+  background: transparent;
+  font-size: 14px;
+  line-height: 1.4;
+  text-align: center;
+}
+.welcome-switch-link:hover { color: var(--ink); }
+.welcome-switch-link span { color: var(--accent-ink); font-weight: 600; }
+.welcome-demo-action {
+  padding-top: 16px;
+  border-top: 1px solid var(--line);
+}
 @media (max-width: 760px) {
   .welcome { padding-inline: 12px; }
   .welcome-brand { padding: 16px 4px; }
@@ -1056,19 +1079,20 @@ input[type='number']::-webkit-inner-spin-button {
   background: var(--surface-muted);
 }
 
-/* Admiral button labels are nowrap by default; these compact tiles need two lines at 360px. */
-@media (max-width: 639px) {
-  .records-action { min-height: 52px !important; }
-  .records-action > div {
-    height: auto !important;
-    max-width: 100% !important;
-    justify-content: center !important;
-  }
-  .records-action > div > div {
-    overflow-wrap: anywhere;
-    text-align: center;
-    white-space: normal !important;
-  }
+.records-actions { grid-auto-rows: 1fr; }
+.records-actions .records-action { min-height: 76px !important; height: 100%; padding-inline: 10px !important; }
+.records-action > div {
+  height: auto !important;
+  max-width: 100% !important;
+  flex-direction: column !important;
+  justify-content: center !important;
+  gap: 7px !important;
+}
+.records-action > div > div {
+  overflow: hidden;
+  text-align: center;
+  text-overflow: ellipsis;
+  white-space: nowrap !important;
 }
 .invite-value { padding: 12px 14px; color: var(--ink-2); font-size: 14px; }
 .invite-code {
@@ -1090,7 +1114,7 @@ input[type='number']::-webkit-inner-spin-button {
   .mobile-greeting-copy { flex: 1; padding: 3px 2px; }
   .mobile-greeting .profile-trigger { width: 44px; padding: 0 !important; }
   .mobile-greeting .profile-panel { right: auto; left: 0; }
-  .header-actions { flex: 0 0 auto; gap: 0; }
+  .header-actions { flex: 0 0 auto; gap: 10px; }
   .mobile-demo-badge { display: inline-flex; }
   .desktop-demo-badge { display: none; }
 
