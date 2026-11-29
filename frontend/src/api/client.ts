@@ -51,6 +51,8 @@ const REQUEST_TIMEOUT_MS = 20_000;
 
 /** Empty — same origin: /api is proxied by vite in dev and by nginx in the container */
 const API_BASE = (import.meta.env.VITE_API_URL ?? '').replace(/\/$/, '');
+const API_ORIGIN = new URL(API_BASE || window.location.origin, window.location.origin).origin;
+const REQUEST_CREDENTIALS: RequestCredentials = API_ORIGIN === window.location.origin ? 'same-origin' : 'include';
 const dataChangeListeners = new Set<() => void>();
 const pendingMutationKeys = new Map<string, string>();
 let sessionEpoch = 0;
@@ -71,16 +73,21 @@ interface RequestOptions {
   requestId?: string;
   /** Requests made before there is a session (create, join, demo) */
   anonymous?: boolean;
+  /** Только для одноразового переноса старой сессии из localStorage в HttpOnly-cookie. */
+  bearerToken?: string;
 }
 
-async function request<T>(path: string, { method = 'GET', body, requestId, anonymous }: RequestOptions = {}): Promise<T> {
-  const token = useFamilyStore.getState().token;
-  if (token === LOCAL_DEMO_TOKEN) {
+async function request<T>(
+  path: string,
+  { method = 'GET', body, requestId, anonymous, bearerToken }: RequestOptions = {},
+): Promise<T> {
+  const session = useFamilyStore.getState();
+  if (!bearerToken && session.hasSession && session.family?.isDemo) {
     const data = await handleLocalDemo(method, path, body);
     if (method !== 'GET') notifyDataChanged();
     return data as T;
   }
-  if (!anonymous && !token) throw new ApiError(SESSION_EXPIRED, undefined, 401);
+  if (!anonymous && !session.hasSession && !bearerToken) throw new ApiError(SESSION_EXPIRED, undefined, 401);
   const serializedBody = body === undefined ? undefined : JSON.stringify(body);
   let automaticKeySignature: string | null = null;
   let idempotencyKey = requestId;
@@ -90,12 +97,10 @@ async function request<T>(path: string, { method = 'GET', body, requestId, anony
     pendingMutationKeys.set(automaticKeySignature, idempotencyKey);
   }
 
-  const headers: Record<string, string> = {};
+  const headers: Record<string, string> = { 'X-Requested-With': 'common-plan' };
   if (body !== undefined) headers['Content-Type'] = 'application/json';
   if (idempotencyKey) headers['Idempotency-Key'] = idempotencyKey;
-  if (!anonymous) {
-    headers.Authorization = `Bearer ${token}`;
-  }
+  if (bearerToken) headers.Authorization = `Bearer ${bearerToken}`;
 
   const controller = new AbortController();
   const timeout = window.setTimeout(() => controller.abort(), REQUEST_TIMEOUT_MS);
@@ -105,6 +110,7 @@ async function request<T>(path: string, { method = 'GET', body, requestId, anony
       method,
       headers,
       body: serializedBody,
+      credentials: REQUEST_CREDENTIALS,
       signal: controller.signal,
     });
   } catch {
@@ -178,11 +184,18 @@ function clearSession() {
   resetDataState();
   // The demo copy was left or has expired: back to the real account that was open before it
   if (family?.isDemo && savedSession) {
-    useFamilyStore.setState({ ...savedSession, savedSession: null });
+    useFamilyStore.setState({ ...savedSession, hasSession: true, legacyToken: null, savedSession: null });
     refreshData().catch(() => {});
     return;
   }
-  useFamilyStore.setState({ family: null, currentUserId: null, token: null, unreadNotifications: 0, savedSession: null });
+  useFamilyStore.setState({
+    family: null,
+    currentUserId: null,
+    hasSession: false,
+    legacyToken: null,
+    unreadNotifications: 0,
+    savedSession: null,
+  });
 }
 
 function resetDataState() {
@@ -214,31 +227,50 @@ async function loadState(): Promise<void> {
   useDataStore.setState({ goals });
 }
 
-async function startSession(session: SessionResponse): Promise<Family> {
+async function startSession({ family, currentUserId, loginId }: SessionResponse): Promise<Family> {
   sessionEpoch += 1;
   pendingMutationKeys.clear();
   resetDataState();
   useFamilyStore.setState({
-    token: session.token,
-    family: session.family,
-    currentUserId: session.currentUserId,
+    hasSession: true,
+    legacyToken: null,
+    family,
+    currentUserId,
     unreadNotifications: 0,
   });
   await loadState();
-  if (session.loginId) useUIStore.getState().addToast(`Сохраните личный ID для входа: ${session.loginId}`, 'info');
-  return session.family;
+  if (loginId) useUIStore.getState().addToast(`Сохраните личный ID для входа: ${loginId}`, 'info');
+  return family;
 }
 
 /* ── Bootstrap ── */
 
+async function migrateLegacySession(): Promise<void> {
+  const legacyToken = useFamilyStore.getState().legacyToken;
+  if (!legacyToken) return;
+  try {
+    await request<void>('/auth/session/cookie', { method: 'POST', anonymous: true, bearerToken: legacyToken });
+    useFamilyStore.setState({ hasSession: true, legacyToken: null });
+  } catch {
+    const current = useFamilyStore.getState();
+    if (current.family?.isDemo) {
+      useFamilyStore.setState({ legacyToken: null, savedSession: null });
+    } else {
+      clearSession();
+    }
+  }
+}
+
 /** Loads everything of the family. Without a session there is nothing to load — onboarding is shown. */
 export async function loadInitialData(): Promise<void> {
-  if (!useFamilyStore.getState().token && hasStoredLocalDemo()) {
+  await migrateLegacySession();
+  const current = useFamilyStore.getState();
+  if (current.family?.isDemo || (!current.hasSession && hasStoredLocalDemo())) {
     const state = getDemoState();
     await startSession({ token: LOCAL_DEMO_TOKEN, family: familyOut(state), currentUserId: state.currentUserId });
     return;
   }
-  if (!useFamilyStore.getState().token) {
+  if (!useFamilyStore.getState().hasSession) {
     clearSession();
     return;
   }
@@ -253,18 +285,18 @@ export async function loadInitialData(): Promise<void> {
 
 /** Silent refresh to pick up changes made by other family members */
 export async function refreshData(): Promise<void> {
-  if (!useFamilyStore.getState().token) return;
+  if (!useFamilyStore.getState().hasSession) return;
   await loadState();
 }
 
 /**
  * Live updates: GET /api/events (Server-Sent Events) says «family data changed», then we reload /state.
- * EventSource cannot send the Authorization header, so the stream is read with fetch.
+ * Поток читается через fetch с session cookie и теми же credentials, что обычные запросы.
  * Reconnects with a growing delay; after every (re)connect the state is reloaded to catch missed events.
  * Returns a function that stops the subscription.
  */
 export function subscribeToChanges(onChange: () => void): () => void {
-  if (useFamilyStore.getState().token === LOCAL_DEMO_TOKEN) {
+  if (useFamilyStore.getState().family?.isDemo) {
     return subscribeToDataChanges(onChange);
   }
   let stopped = false;
@@ -273,12 +305,12 @@ export function subscribeToChanges(onChange: () => void): () => void {
 
   const connect = async () => {
     while (!stopped) {
-      const token = useFamilyStore.getState().token;
-      if (!token) return;
+      if (!useFamilyStore.getState().hasSession) return;
       controller = new AbortController();
       try {
         const response = await fetch(`${API_BASE}/api/events`, {
-          headers: { Authorization: `Bearer ${token}` },
+          headers: { 'X-Requested-With': 'common-plan' },
+          credentials: REQUEST_CREDENTIALS,
           signal: controller.signal,
         });
         if (response.status === 401) {
@@ -368,9 +400,9 @@ export async function joinFamily(code: string, userName: string, pdConsent: bool
 
 /** Локальная демо-семья: данные остаются в этом браузере, реальная сессия откладывается до выхода. */
 export async function startDemo(): Promise<Family> {
-  const { token, family, currentUserId, unreadNotifications } = useFamilyStore.getState();
-  if (token && family && !family.isDemo) {
-    useFamilyStore.setState({ savedSession: { token, family, currentUserId, unreadNotifications } });
+  const { hasSession, family, currentUserId, unreadNotifications } = useFamilyStore.getState();
+  if (hasSession && family && !family.isDemo) {
+    useFamilyStore.setState({ savedSession: { family, currentUserId, unreadNotifications } });
   }
   const state = getDemoState();
   return startSession({ token: LOCAL_DEMO_TOKEN, family: familyOut(state), currentUserId: state.currentUserId });
@@ -451,6 +483,16 @@ export async function removeMember(memberId: string): Promise<void> {
 export interface OidcConfig {
   enabled: boolean;
   providerName: string;
+}
+
+export interface LegalInfo {
+  operatorName: string;
+  operatorContact: string;
+  policyVersion: string;
+}
+
+export function getLegalInfo(): Promise<LegalInfo> {
+  return request<LegalInfo>('/legal', { anonymous: true });
 }
 
 type OidcCallbackResponse =

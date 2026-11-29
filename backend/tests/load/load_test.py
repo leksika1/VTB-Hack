@@ -94,6 +94,7 @@ def percentile(values: list[float], p: float) -> float:
 async def run(args) -> None:
     scenarios = await prepare(args.base_url.rstrip("/"), args.families, args.timeout)
     latencies: list[float] = []
+    by_operation: dict[str, list[float]] = {}
     errors: Counter[str] = Counter()
     completed = 0
     deadline = time.perf_counter() + args.duration
@@ -110,6 +111,7 @@ async def run(args) -> None:
                 response = await execute(scenario, operation)
                 latency = time.perf_counter() - started
                 latencies.append(latency)
+                by_operation.setdefault(operation, []).append(latency)
                 completed += 1
                 if response.status_code >= 400:
                     errors[f"{operation}:http_{response.status_code}"] += 1
@@ -133,6 +135,11 @@ async def run(args) -> None:
     print(f"Ошибки: {failed}/{completed} ({failed / completed * 100 if completed else 0:.2f}%)")
     for kind, count in errors.most_common():
         print(f"  {kind}: {count} ({count / completed * 100:.2f}%)")
+    print("По операциям (успешные ответы):")
+    for operation in operations:
+        values = by_operation.get(operation, [])
+        print(f"  {operation}: {len(values)} запросов, p50 {percentile(values, .50) * 1000:.0f} мс, "
+              f"p95 {percentile(values, .95) * 1000:.0f} мс")
 
 
 def parse_args():

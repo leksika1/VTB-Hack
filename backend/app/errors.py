@@ -40,6 +40,13 @@ class Forbidden(ApiError):
     code = "forbidden"
 
 
+class CsrfFailed(Forbidden):
+    code = "csrf_failed"
+
+    def __init__(self, message: str = "Не удалось подтвердить источник запроса"):
+        super().__init__(message)
+
+
 class PendingApproval(Forbidden):
     code = "pending_approval"
 
@@ -65,14 +72,26 @@ class TooManyRequests(ApiError):
         super().__init__(message)
 
 
+class RateLimitUnavailable(ApiError):
+    status = 503
+    code = "rate_limit_unavailable"
+
+    def __init__(self):
+        super().__init__("Проверка безопасности временно недоступна. Попробуйте ещё раз через минуту.")
+
+
 def _body(code: str, message: str, field: str | None = None) -> dict:
     return {"error": {"code": code, "message": message, "field": field}}
 
 
 def install_error_handlers(app: FastAPI) -> None:
     @app.exception_handler(ApiError)
-    async def _api_error(_: Request, exc: ApiError):
-        return JSONResponse(_body(exc.code, exc.message, exc.field), status_code=exc.status)
+    async def _api_error(request: Request, exc: ApiError):
+        response = JSONResponse(_body(exc.code, exc.message, exc.field), status_code=exc.status)
+        if getattr(request.state, "clear_session_cookie", False):
+            from .session_cookie import clear_session_cookie
+            clear_session_cookie(response)
+        return response
 
     @app.exception_handler(RequestValidationError)
     async def _validation(_: Request, exc: RequestValidationError):

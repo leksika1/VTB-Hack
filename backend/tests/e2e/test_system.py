@@ -26,7 +26,7 @@ def test_openapi_and_docs(api):
     for expected in (
         "/api/families", "/api/invites/{code}", "/api/invites/{code}/join", "/api/family",
         "/api/family/leave", "/api/family/invite-code",
-        "/api/auth/logout",
+        "/api/auth/logout", "/api/auth/session/cookie", "/api/legal",
         "/api/family/members/{member_id}/approve", "/api/family/members/{member_id}/reject",
         "/api/family/members/{member_id}/make-owner", "/api/family/invite-links",
         "/api/family/invite-links/{link_id}", "/api/state", "/api/events", "/api/ready",
@@ -79,11 +79,13 @@ def test_cors_preflight_for_frontend_origin(api):
         headers={
             "Origin": "http://localhost:5173",
             "Access-Control-Request-Method": "GET",
-            "Access-Control-Request-Headers": "authorization,idempotency-key",
+            "Access-Control-Request-Headers": "authorization,idempotency-key,x-requested-with",
         },
     )
     assert r.status_code == 200
     assert r.headers["access-control-allow-origin"] == "http://localhost:5173"
+    assert r.headers["access-control-allow-credentials"] == "true"
+    assert "X-Requested-With" in r.headers["access-control-allow-headers"]
 
 
 def test_cors_rejects_unknown_origin(api):

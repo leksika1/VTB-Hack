@@ -6,7 +6,7 @@
 import asyncio
 import logging
 
-from sqlalchemy import delete
+from sqlalchemy import delete, or_
 
 from . import db, metrics
 from .config import get_settings
@@ -30,7 +30,10 @@ async def cleanup_once(session_factory=None) -> dict[str, int]:
             )).rowcount,
             "sessions": (await session.execute(
                 delete(MemberSession).where(
-                    MemberSession.last_seen_at < now - settings.session_ttl_days * 24 * HOUR_MS
+                    or_(
+                        MemberSession.last_seen_at < now - settings.session_ttl_days * 24 * HOUR_MS,
+                        MemberSession.created_at < now - settings.session_max_age_days * 24 * HOUR_MS,
+                    )
                 )
             )).rowcount,
             "notifications": (await session.execute(

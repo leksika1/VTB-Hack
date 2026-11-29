@@ -60,7 +60,7 @@ function MainApp() {
   const [oidcCallback, setOidcCallback] = useState(() => window.location.pathname === OIDC_CALLBACK_PATH);
   const setProfileOpen = useUIStore((s) => s.setProfileOpen);
   const addToast = useUIStore((s) => s.addToast);
-  // Keyed by family id: switching family or demo user reconnects the stream with the new token
+  // Ключ по семье и участнику: при переключении переподключаем поток к актуальной сессии.
   const currentUserId = useFamilyStore((s) => s.currentUserId);
   useFamilySync(family && dataStatus === 'ready' ? `${family.id}:${currentUserId}` : null);
 

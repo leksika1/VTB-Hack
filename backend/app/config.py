@@ -1,6 +1,7 @@
 from functools import lru_cache
 import logging
-from urllib.parse import urlsplit
+from typing import Literal
+from urllib.parse import unquote, urlsplit
 from zoneinfo import ZoneInfo
 
 from pydantic_settings import BaseSettings, SettingsConfigDict
@@ -10,6 +11,9 @@ class Settings(BaseSettings):
     """Все настройки — переменные окружения (или backend/.env). Полный список: docs/OPERATIONS.md."""
 
     model_config = SettingsConfigDict(env_file=".env", extra="ignore")
+
+    # В production небезопасные значения не только журналируются, но и блокируют запуск.
+    app_env: Literal["development", "production"] = "development"
 
     # По умолчанию — PostgreSQL и Redis из docker-compose.dev.yml. В контейнере задаются compose/Dokploy;
     # если забыть, backend не запустится, а не станет молча работать без базы
@@ -24,6 +28,10 @@ class Settings(BaseSettings):
 
     # Сессия устройства закрывается после стольких дней без запросов
     session_ttl_days: int = 90
+    # Даже активная сессия не живёт дольше этого абсолютного срока.
+    session_max_age_days: int = 30
+    # В dev/e2e на обычном HTTP отключается явно; безопасное значение по умолчанию — для production.
+    session_cookie_secure: bool = True
     # Сколько хранить ответы для Idempotency-Key
     idempotency_ttl_hours: int = 24
     # Период фоновой очистки; 0 — выключена
@@ -51,6 +59,9 @@ class Settings(BaseSettings):
     notification_ttl_days: int = 90
     # Журнал действий хранится отдельно от технического access-log.
     audit_ttl_days: int = 365
+    # Публичные сведения оператора для /api/legal и страницы политики.
+    pd_operator_name: str = ""
+    pd_operator_contact: str = ""
     # AES-256-GCM: base64 от 32 байт; старые ключи чтения перечисляются через запятую.
     data_encryption_key: str = ""
     data_encryption_old_keys: str = ""
@@ -111,6 +122,7 @@ def validate_startup(settings: Settings, logger: logging.Logger) -> None:
     """Отказать при сломанной конфигурации и громко отметить опасные demo/dev-настройки."""
     positive = {
         "SESSION_TTL_DAYS": settings.session_ttl_days,
+        "SESSION_MAX_AGE_DAYS": settings.session_max_age_days,
         "IDEMPOTENCY_TTL_HOURS": settings.idempotency_ttl_hours,
         "RATE_LIMIT_WINDOW_SECONDS": settings.rate_limit_window_seconds,
         "RATE_LIMIT_INVITE": settings.rate_limit_invite,
@@ -136,6 +148,8 @@ def validate_startup(settings: Settings, logger: logging.Logger) -> None:
     from .encryption import _decode_key
     if settings.data_encryption_key:
         _decode_key(settings.data_encryption_key, "DATA_ENCRYPTION_KEY")
+    elif settings.app_env == "production":
+        raise RuntimeError("В production задайте DATA_ENCRYPTION_KEY")
     else:
         logger.critical("DATA_ENCRYPTION_KEY не задан: используется постоянный тестовый ключ — только для dev/test")
     for old_key in settings.data_encryption_old_keys.split(","):
@@ -149,6 +163,25 @@ def validate_startup(settings: Settings, logger: logging.Logger) -> None:
         if parsed.scheme not in {"http", "https"} or not parsed.netloc or parsed.path not in {"", "/"} \
                 or parsed.query or parsed.fragment or parsed.username or parsed.password:
             raise RuntimeError("CORS_ORIGINS содержит не origin (нужны только схема, хост и порт)")
+        if settings.app_env == "production" and parsed.scheme == "http" \
+                and parsed.hostname not in {"localhost", "127.0.0.1", "::1"}:
+            raise RuntimeError("В production CORS_ORIGINS вне localhost должен использовать HTTPS")
+
+    if settings.app_env == "production":
+        if not settings.session_cookie_secure:
+            raise RuntimeError("В production SESSION_COOKIE_SECURE должен быть true")
+        if settings.metrics_token and len(settings.metrics_token) < 32:
+            raise RuntimeError("В production METRICS_TOKEN должен содержать не меньше 32 символов")
+        demo_passwords = {"family", "change-me"}
+        unsafe_connections = []
+        for name, value in (("DATABASE_URL", settings.database_url), ("REDIS_URL", settings.redis_url)):
+            password = unquote(urlsplit(value).password or "")
+            if password in demo_passwords:
+                unsafe_connections.append(name)
+        if unsafe_connections:
+            raise RuntimeError(
+                "В production запрещены демонстрационные пароли: " + ", ".join(unsafe_connections)
+            )
 
     if settings.email_backend not in {"outbox", "smtp"}:
         raise RuntimeError("EMAIL_BACKEND должен быть outbox или smtp")
@@ -188,7 +221,8 @@ def validate_startup(settings: Settings, logger: logging.Logger) -> None:
     if settings.seed_showcase:
         logger.critical("SEED_SHOWCASE=true: при старте создаются постоянные демонстрационные учётные записи")
     if settings.enable_docs:
-        logger.warning("ENABLE_DOCS=true: Swagger и OpenAPI доступны по HTTP; для закрытого контура их можно выключить")
+        log = logger.critical if settings.app_env == "production" else logger.warning
+        log("ENABLE_DOCS=true: Swagger и OpenAPI доступны по HTTP; для закрытого контура их можно выключить")
     if "family:family@" in settings.database_url or ":family@" in settings.redis_url:
         logger.warning("Используются демонстрационные учётные данные PostgreSQL/Redis из локальной разработки")
     if settings.bank_payment_backend != "demo" or settings.bank_statement_backend != "demo":

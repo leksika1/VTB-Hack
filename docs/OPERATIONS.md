@@ -40,9 +40,14 @@
 
 ```
 # Обязательные
+APP_ENV=production
 POSTGRES_PASSWORD=<openssl rand -hex 32>   # только латиница и цифры
 REDIS_PASSWORD=<openssl rand -hex 32>      # только латиница и цифры
 BACKEND_ALIAS=family-backend-prod          # в dev: family-backend-dev
+DATA_ENCRYPTION_KEY=<openssl rand -base64 32>
+SESSION_COOKIE_SECURE=true
+PD_OPERATOR_NAME=<наименование оператора>
+PD_OPERATOR_CONTACT=<публичный контакт оператора>
 
 # Демо-сервер: тестовый вход через ВТБ ID и постоянная тестовая семья (TEST_DATA.md)
 OIDC_ENABLED=true
@@ -89,12 +94,15 @@ Environment как выше, Deploy Backend, затем Frontend. Старые �
 
 | Переменная | По умолчанию | Назначение |
 |---|---|---|
+| `APP_ENV` | `development` | `production` включает отказ при небезопасной конфигурации |
 | `DATABASE_URL` | PostgreSQL из `docker-compose.dev.yml` | `postgresql+asyncpg://user:pass@host:5432/db`. В compose собирается из `POSTGRES_PASSWORD` |
 | `REDIS_URL` | Redis из `docker-compose.dev.yml` | `redis://:pass@host:6379/0`. В compose собирается из `REDIS_PASSWORD` |
 | `CORS_ORIGINS` | `http://localhost:5173` | Домены фронтенда через запятую. Не нужен, если фронтенд ходит через свой nginx на тот же домен |
 | `TIMEZONE` | `Europe/Moscow` | Пояс для «сегодня» и «текущего месяца» |
 | `FORWARDED_ALLOW_IPS` | частные сети (`10/8, 172.16/12, 192.168/16, 127.0.0.1`) | Чьему `X-Forwarded-For` верить. Не ставьте `*` — клиент обойдёт лимиты, подставив чужой IP |
 | `SESSION_TTL_DAYS` | `90` | Сессия закрывается после стольких дней без запросов |
+| `SESSION_MAX_AGE_DAYS` | `30` | Абсолютный срок сессии независимо от активности |
+| `SESSION_COOKIE_SECURE` | `true` | Флаг Secure у `cp_session`; `false` допустим только для HTTP dev/e2e |
 | `IDEMPOTENCY_TTL_HOURS` | `24` | Сколько хранить ответы для `Idempotency-Key` |
 | `MAINTENANCE_INTERVAL_SECONDS` | `3600` | Период фоновой очистки; `0` — выключить |
 | `RATE_LIMIT_ENABLED` | `true` | Включить лимиты запросов |
@@ -111,6 +119,7 @@ Environment как выше, Deploy Backend, затем Frontend. Старые �
 | `MAX_IMPORT_BYTES` | `2097152` | Тело `POST /api/imports` (выписка в JSON) |
 | `NOTIFICATION_TTL_DAYS` | `90` | Сколько хранить уведомления и письма в outbox |
 | `AUDIT_TTL_DAYS` | `365` | Сколько хранить семейный журнал действий |
+| `PD_OPERATOR_NAME`, `PD_OPERATOR_CONTACT` | пусто | Публичные сведения `/api/legal`; пустое имя даёт явную заглушку |
 | `DATA_ENCRYPTION_KEY` | тестовый ключ только в dev/test | Base64 от 32 случайных байт, активный ключ AES-256-GCM для записи |
 | `DATA_ENCRYPTION_OLD_KEYS` | пусто | Старые base64-ключи через запятую, только для чтения во время ротации |
 | `METRICS_TOKEN` | пусто | Bearer-токен `/api/metrics`; пусто — endpoint выключен |
@@ -136,6 +145,10 @@ mock без включённого OIDC, SMTP без хоста и неизве�
 HTTP callback вне localhost, открытая
 документация и локальные демонстрационные пароли сопровождаются заметными записями в журнале.
 Отсутствующий `DATA_ENCRYPTION_KEY` также пишет critical и допускается только для локальной разработки и тестов.
+При `APP_ENV=production` запуск дополнительно блокируют пустой ключ, демонстрационные пароли `family`/`change-me`,
+`SESSION_COOKIE_SECURE=false`, HTTP CORS вне localhost и заданный `METRICS_TOKEN` короче 32 символов.
+`OIDC_MOCK`, `SEED_SHOWCASE` и открытая документация остаются допустимы для показа жюри, но журналируются как
+`critical`. Полный чек-лист ПДн и предварительная модель защиты — [PDN.md](PDN.md).
 
 ### frontend
 

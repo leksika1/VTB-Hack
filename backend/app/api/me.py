@@ -6,6 +6,7 @@ from ..ratelimit import check_member_limit
 from ..schemas import (CodeIn, EmailIn, MeOut, NotificationOut, NotificationSettingsIn,
                        PreferencesIn, PreferencesOut)
 from ..services import me, notifications
+from ..session_cookie import clear_session_cookie
 
 router = APIRouter(tags=["me"])
 
@@ -25,7 +26,9 @@ async def export_me(member: CurrentMember, db: Db):
 @router.delete("/me", status_code=204, summary="Отозвать согласие и удалить мои данные")
 async def delete_me(member: AnyMember, db: Db):
     await me.delete_data(db, member)
-    return Response(status_code=204)
+    response = Response(status_code=204)
+    clear_session_cookie(response)
+    return response
 
 
 @router.get("/me/preferences", response_model=PreferencesOut, summary="Мои настройки общего плана")

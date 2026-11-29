@@ -9,21 +9,25 @@ from fastapi.responses import HTMLResponse, RedirectResponse
 
 from .. import db as database
 from ..config import get_settings
-from ..deps import AnyMember, BearerCredentials, CurrentMember, Db, authorization_value, mark_silent, resolve_member
-from ..errors import NotFound, ValidationFailed
+from ..deps import (AnyMember, BearerCredentials, CurrentMember, Db, mark_silent,
+                    request_session_token, resolve_member, verify_cookie_csrf)
+from ..errors import NotFound, Unauthorized, ValidationFailed
 from ..oidc import MockProvider, get_provider
 from ..ratelimit import SignupLimit
 from ..schemas import LoginIdIn, OidcCallbackIn, OidcCallbackOut, OidcConfigOut, OidcStartIn, OidcStartOut, SessionOut
 from ..security import MEMBER_COLORS
 from ..seed import SHOWCASE_LOGINS
+from ..session_cookie import clear_session_cookie, set_session_cookie
 from ..services import auth
 
 router = APIRouter(tags=["auth"])
 
 
 @router.post("/auth/login", response_model=SessionOut, summary="Войти по личному ID участника")
-async def login_by_id(body: LoginIdIn, db: Db, _: SignupLimit):
-    return await auth.login_by_id(db, body.login_id)
+async def login_by_id(body: LoginIdIn, response: Response, db: Db, _: SignupLimit):
+    session = await auth.login_by_id(db, body.login_id)
+    set_session_cookie(response, session.token)
+    return session
 
 
 @router.get("/auth/oidc/config", response_model=OidcConfigOut, summary="Доступен ли вход через банк")
@@ -33,25 +37,50 @@ async def oidc_config():
 
 
 @router.post("/auth/oidc/start", response_model=OidcStartOut, summary="Начать вход или привязку ВТБ ID")
-async def oidc_start(body: OidcStartIn, _: SignupLimit, credentials: BearerCredentials):
+async def oidc_start(body: OidcStartIn, request: Request, _: SignupLimit, credentials: BearerCredentials):
     member = None
-    if credentials:
+    token, via_cookie = request_session_token(request, credentials)
+    # Без сессии привязка не начинается: сервис ответит понятной 422 «войдите в приложение»
+    if body.intent == "link" and token:
         async with database.session() as session:
-            member = await resolve_member(session, authorization_value(credentials))
+            try:
+                member = await resolve_member(session, token)
+            except Unauthorized:
+                if via_cookie:
+                    request.state.clear_session_cookie = True
+                raise
+        if via_cookie:
+            verify_cookie_csrf(request)
     return OidcStartOut(authorization_url=await auth.start(body.intent, body.redirect_uri, member))
 
 
 @router.post("/auth/oidc/callback", response_model=OidcCallbackOut, summary="Завершить вход: код и state от банка")
-async def oidc_callback(body: OidcCallbackIn, db: Db, _: SignupLimit):
-    return await auth.callback(db, body.code, body.state)
+async def oidc_callback(body: OidcCallbackIn, response: Response, db: Db, _: SignupLimit):
+    result = await auth.callback(db, body.code, body.state)
+    if result.status == "session" and result.session:
+        set_session_cookie(response, result.session.token)
+    return result
+
+
+@router.post("/auth/session/cookie", status_code=204,
+             summary="Перенести предъявленную Bearer-сессию в HttpOnly-cookie")
+async def install_session_cookie(credentials: BearerCredentials, db: Db):
+    if credentials is None:
+        raise Unauthorized()
+    await resolve_member(db, credentials.credentials)
+    response = Response(status_code=204)
+    set_session_cookie(response, credentials.credentials)
+    return response
 
 
 @router.post("/auth/logout", status_code=204, summary="Завершить текущую сессию")
-async def logout(request: Request, member: AnyMember, credentials: BearerCredentials, db: Db):
+async def logout(request: Request, _member: AnyMember, db: Db):
     # Выход меняет только текущую сессию и не требует обновлять семейные экраны у других участников.
     mark_silent(request)
-    await auth.logout(db, credentials.credentials)
-    return Response(status_code=204)
+    await auth.logout(db, request.state.session_token)
+    response = Response(status_code=204)
+    clear_session_cookie(response)
+    return response
 
 
 @router.delete("/me/oidc", status_code=204, tags=["me"], summary="Отвязать ВТБ ID")
