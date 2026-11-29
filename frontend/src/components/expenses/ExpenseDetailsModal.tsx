@@ -9,7 +9,7 @@ import { resolveAuthorName, useFamilyStore } from '../../store/familyStore';
 import { useUIStore } from '../../store/uiStore';
 import { CATEGORIES } from '../../utils/categories';
 import { formatCurrency } from '../../utils/currency';
-import { formatDateShort, parseISODate } from '../../utils/date';
+import { formatDateShort } from '../../utils/date';
 import { Modal } from '../ui/Modal';
 import { Button } from '../ui/Button';
 import { ConfirmDialog } from '../ui/ConfirmDialog';
@@ -94,7 +94,7 @@ export function ExpenseDetailsModal({ expenseId }: { expenseId: string }) {
       </div>
       <dl className="divide-y divide-line text-[15px]">
         <DetailRow label="Категория" value={CATEGORIES[expense.category].label} />
-        <DetailRow label="Дата покупки" value={`${formatDateShort(expense.date)} ${parseISODate(expense.date).getFullYear()}`} />
+        <DetailRow label="Дата покупки" value={`${formatDateShort(expense.date)} ${expense.date.slice(0, 4)}`} />
         <DetailRow label="Источник" value={expense.source === 'shared' ? 'Общий счёт' : 'Личная карта'} />
         {expense.source === 'personal' && payerId && (
           <DetailRow label="Кто платил" value={payerId === currentUserId ? `${payerName} (вы)` : payerName} />

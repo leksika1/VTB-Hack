@@ -145,6 +145,7 @@ class EventStream:
 
     def __init__(self, client: httpx.Client, token: str):
         self.events: queue.Queue = queue.Queue()
+        self._closed = threading.Event()
         self._cm = client.stream("GET", "/api/events", headers=auth(token), timeout=httpx.Timeout(15, read=None))
         self.response = self._cm.__enter__()
         self._thread = threading.Thread(target=self._read, daemon=True)
@@ -161,12 +162,17 @@ class EventStream:
                     name = None
         except Exception:
             pass
+        finally:
+            self._closed.set()
 
     def next(self, timeout: float = 5) -> str | None:
         try:
             return self.events.get(timeout=timeout)
         except queue.Empty:
             return None
+
+    def wait_closed(self, timeout: float = 5) -> bool:
+        return self._closed.wait(timeout)
 
     def close(self) -> None:
         self.response.close()

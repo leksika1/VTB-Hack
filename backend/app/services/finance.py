@@ -4,6 +4,7 @@ from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from .. import clock
+from ..bank import BankPayment, payment_gateway
 from . import notifications, recurring
 from ..domain.budget import MonthSummary, compute_month_summary
 from ..config import get_settings
@@ -16,6 +17,7 @@ from ..validation import (
     amount_to_kop,
     check_category,
     check_month_key,
+    clean_name,
     clean_title,
     month_bounds,
     parse_date,
@@ -150,8 +152,11 @@ async def _split_config(db: AsyncSession, family_id: str, *, split_mode: str,
             raise ValidationFailed("Для общей траты доли не задаются", "splitShares")
         return None, None
     active = await split_members(db, family_id, "shared_split") or []
-    members = list(dict.fromkeys(selected or (list(shares) if shares else active)))
-    if not members or not set(members).issubset(active):
+    requested = set(selected or (list(shares) if shares else active))
+    # Порядок долей задаёт серверный порядок вступления, а не порядок ключей JSON. Поэтому остаток
+    # копеек одинаков для семантически одинаковых запросов на всех клиентах и репликах.
+    members = [member_id for member_id in active if member_id in requested]
+    if not members or len(members) != len(requested):
         raise ValidationFailed("Выберите активных участников семьи", "splitMembers")
     if split_mode == "equal":
         if shares:
@@ -315,6 +320,8 @@ def _recurrence_rule(body: PaymentIn, existing: Payment | None = None) -> dict |
         "unit": body.interval_unit if frequency == "custom" else None,
         "endMode": body.end_mode, "endDate": body.end_date,
         "occurrences": body.occurrences,
+        # 31 января → 28 февраля → 31 марта; без якоря короткий месяц навсегда сдвигал серию на 28-е.
+        "anchorDay": parse_date(body.due_date, "dueDate").day,
     }
 
 
@@ -328,29 +335,36 @@ def _validate_payment_method(body: PaymentIn) -> tuple[int, dict | None, int | N
             raise ValidationFailed("Автоплатёж доступен только для категорий из справочника", "providerCategory")
         if body.autopay_type not in category["autopayTypes"]:
             raise ValidationFailed("Этот тип автоплатежа не поддерживается для выбранной категории", "autopayType")
-        if not (body.provider_name or "").strip():
-            raise ValidationFailed("Укажите поставщика", "providerName")
-        if not (body.provider_identifier or "").strip():
-            raise ValidationFailed(category["identifier"]["label"], "providerIdentifier")
+        body.provider_name = clean_name(body.provider_name or "", "providerName", "Укажите поставщика", max_len=120)
+        body.provider_identifier = clean_name(
+            body.provider_identifier or "", "providerIdentifier", category["identifier"]["label"], max_len=120
+        )
         if body.autopay_type == "by_invoice" and body.amount_mode != "invoice":
             raise ValidationFailed("Автоплатёж по счёту требует сумму по выставленному счёту", "amountMode")
         details = None
     else:
-        details = dict(body.payment_details or {})
+        details = body.payment_details.model_dump(mode="json", by_alias=True, exclude_none=True) \
+            if body.payment_details else {}
         if not details and "payment_method" not in body.model_fields_set and "payment_details" not in body.model_fields_set:
             return amount, None, (amount_to_kop(body.limit_amount, "limitAmount")
                                   if body.limit_amount is not None else None)
         method = details.get("method")
         if method not in MANUAL_METHODS:
             raise ValidationFailed("Выберите реквизиты: СБП, карта, счёт или УИН", "paymentDetails")
-        if not str(details.get("recipient") or "").strip():
-            raise ValidationFailed("Укажите получателя", "paymentDetails")
+        details["recipient"] = clean_name(
+            str(details.get("recipient") or ""), "paymentDetails", "Укажите получателя", max_len=120
+        )
         required = {"sbp_phone": ("phone",), "card": ("cardNumber",),
                     "bank_account": ("account", "bic"), "uin": ("uin",)}[method]
         if any(not str(details.get(field) or "").strip() for field in required):
             raise ValidationFailed("Заполните обязательные реквизиты", "paymentDetails")
-        if not str(details.get("purpose") or "").strip():
-            raise ValidationFailed("Укажите назначение платежа", "paymentDetails")
+        for field in required:
+            details[field] = clean_name(
+                str(details[field]), "paymentDetails", "Заполните обязательные реквизиты", max_len=120
+            )
+        details["purpose"] = clean_name(
+            str(details.get("purpose") or ""), "paymentDetails", "Укажите назначение платежа", max_len=200
+        )
     limit = amount_to_kop(body.limit_amount, "limitAmount") if body.limit_amount is not None else None
     return amount, details, limit
 
@@ -482,6 +496,9 @@ async def set_payment_paid(
             shortage = payment.amount_kop - (incoming - spent)
             if shortage > 0:
                 raise Conflict(f"На общем счёте недостаточно денег: не хватает {shortage / 100:,.2f} ₽".replace(",", " "))
+            # Реальный адаптер обязан дедуплицировать операцию по стабильному payment.id.
+            # Вызов остаётся под семейной и платёжной блокировками.
+            await payment_gateway().execute(BankPayment.of(payment))
         same_month = payment.due_date.strftime("%Y-%m") == today.strftime("%Y-%m")
         expense = Expense(
             family_id=payment.family_id,

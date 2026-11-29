@@ -3,7 +3,7 @@ import { useEffect, useId, useMemo, useState } from 'react';
 import { BarChart, ChartPie } from '../ui/icons';
 import type { Expense, ExpenseCategory } from '../../types';
 import { ALL_CATEGORIES, CATEGORIES } from '../../utils/categories';
-import { formatCurrency } from '../../utils/currency';
+import { formatCurrency, sumAmounts } from '../../utils/currency';
 import { plural } from '../../utils/date';
 import { Card } from '../ui/Card';
 
@@ -66,10 +66,10 @@ export function SpendingCharts({ expenses, selected, onToggle, className = '' }:
   const [active, setActive] = useState<ExpenseCategory | null>(null);
 
   const { slices, total } = useMemo(() => {
-    const sum = expenses.reduce((s, e) => s + e.amount, 0);
+    const sum = sumAmounts(expenses.map((expense) => expense.amount));
     const list: Slice[] = ALL_CATEGORIES.map((key) => {
       const items = expenses.filter((e) => e.category === key);
-      const amount = items.reduce((s, e) => s + e.amount, 0);
+      const amount = sumAmounts(items.map((expense) => expense.amount));
       return { key, amount, count: items.length, share: sum > 0 ? amount / sum : 0 };
     }).filter((s) => s.amount > 0);
     return { slices: list, total: sum };

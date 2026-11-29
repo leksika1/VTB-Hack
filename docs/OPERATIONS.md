@@ -55,7 +55,9 @@ SHOWCASE_INVITE_CODE=<6 латинских букв/цифр>   # необяза
 ```
 
 В контуре банка вместо `OIDC_MOCK=true` — `OIDC_ISSUER`, `OIDC_CLIENT_ID`, `OIDC_CLIENT_SECRET`, которые выдаёт банк;
-`SEED_SHOWCASE` не задают. `CORS_ORIGINS` нужен, только если фронтенд ходит в API с другого домена.
+`SEED_SHOWCASE` не задают. До установки реальных адаптеров `BANK_PAYMENT_BACKEND` и
+`BANK_STATEMENT_BACKEND` остаются `demo`; любое другое значение намеренно останавливает сервис.
+`CORS_ORIGINS` нужен, только если фронтенд ходит в API с другого домена.
 
 **Frontend → Environment**
 
@@ -118,9 +120,17 @@ Environment как выше, Deploy Backend, затем Frontend. Старые �
 | `OIDC_REDIRECT_URIS` | — | Разрешённые адреса возврата во фронтенд, через запятую (точное совпадение) |
 | `OIDC_SCOPES` | `openid` | Запрашиваемые scope |
 | `OIDC_MOCK` | `false` | Встроенный тестовый провайдер (только демо и тесты!); тогда `OIDC_ISSUER=https://<домен>/api/mock-idp` |
+| `BANK_PAYMENT_BACKEND` | `demo` | Реализация `PaymentGateway`; эта сборка поддерживает только `demo` |
+| `BANK_STATEMENT_BACKEND` | `demo` | Реализация `CardStatementProvider`; эта сборка поддерживает только `demo` |
 | `SEED_SHOWCASE` | `false` | Создать постоянную тестовую семью при старте — [TEST_DATA.md](TEST_DATA.md) |
 | `SHOWCASE_INVITE_CODE` | пусто | Постоянный код приглашения тестовой семьи; пусто — случайный |
 | `LOG_LEVEL` | `INFO` | Уровень журнала |
+
+Полный безопасный шаблон находится в `backend/.env.example`; рабочий `.env` в репозиторий не добавляется.
+На старте backend отклоняет неположительные лимиты, `CORS_ORIGINS=*`, неполную/не-HTTPS OIDC-конфигурацию,
+mock без включённого OIDC, SMTP без хоста и неизвестные банковские адаптеры. `OIDC_MOCK`, `SEED_SHOWCASE`,
+HTTP callback вне localhost, открытая
+документация и локальные демонстрационные пароли сопровождаются заметными записями в журнале.
 
 ### frontend
 

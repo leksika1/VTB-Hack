@@ -10,7 +10,7 @@ import { useAccountSummary } from '../../hooks/useServerData';
 import { useFamilyStore } from '../../store/familyStore';
 import { useUIStore } from '../../store/uiStore';
 import type { AppNotification } from '../../types';
-import { toMonthKey } from '../../utils/date';
+import { formatMoscowTimestampDate, moscowYear, toMonthKey } from '../../utils/date';
 import { Button } from '../ui/Button';
 import { Bell, Refresh } from '../ui/icons';
 import { Modal } from '../ui/Modal';
@@ -181,10 +181,10 @@ function formatNotificationTime(createdAt: number): string {
   if (minutes < 60) return `${minutes} мин назад`;
   const hours = Math.floor(minutes / 60);
   if (hours < 24) return `${hours} ч назад`;
-  const date = new Date(createdAt);
-  return date.toLocaleDateString('ru-RU', {
+  const createdYear = Number(formatMoscowTimestampDate(createdAt, { year: 'numeric' }));
+  return formatMoscowTimestampDate(createdAt, {
     day: 'numeric',
     month: 'short',
-    year: date.getFullYear() === new Date().getFullYear() ? undefined : 'numeric',
+    year: createdYear === moscowYear() ? undefined : 'numeric',
   });
 }

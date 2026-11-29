@@ -1,6 +1,7 @@
 from typing import Annotated
 
-from fastapi import Depends, Header, Request
+from fastapi import Depends, Header, Request, Security
+from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
 from sqlalchemy import delete
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -14,7 +15,12 @@ from .security import hash_token
 Db = Annotated[AsyncSession, Depends(get_db)]
 # 16+ символов: короткий ключ легко угадать
 IdempotencyKey = Annotated[str | None, Header(alias="Idempotency-Key", min_length=16, max_length=100)]
-Authorization = Annotated[str | None, Header()]
+_bearer = HTTPBearer(
+    auto_error=False,
+    scheme_name="BearerAuth",
+    description="Токен сессии из ответов входа или создания семьи",
+)
+BearerCredentials = Annotated[HTTPAuthorizationCredentials | None, Security(_bearer)]
 
 DAY_MS = 86_400_000
 # last_seen_at обновляется не чаще раза в час, чтобы не писать в базу на каждый запрос
@@ -46,8 +52,14 @@ async def resolve_member(db: AsyncSession, authorization: str | None) -> Member:
     return member
 
 
-async def any_member(request: Request, db: Db, authorization: Authorization = None) -> Member:
-    member = await resolve_member(db, authorization)
+def authorization_value(credentials: HTTPAuthorizationCredentials | None) -> str | None:
+    if credentials is None:
+        return None
+    return f"{credentials.scheme} {credentials.credentials}"
+
+
+async def any_member(request: Request, db: Db, credentials: BearerCredentials) -> Member:
+    member = await resolve_member(db, authorization_value(credentials))
     # Для журнала и события «данные изменились» (middleware.py)
     request.state.family_id = member.family_id
     request.state.member_id = member.id

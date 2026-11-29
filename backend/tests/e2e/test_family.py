@@ -44,6 +44,7 @@ def test_code_join_is_pending_and_only_owner_decides(api, new_client):
                        "role": "member", "needsApproval": True}
     limited = pending.get("/api/state").json()
     assert limited["family"]["pending"] is True
+    assert limited["family"]["ownerId"] is None  # в изолированном режиме не раскрываем чужой member id
     assert limited["budgets"] == limited["expenses"] == limited["payments"] == []
     assert_error(pending.get("/api/expenses"), 403, "pending_approval")
     assert_error(ordinary.post(f"/api/family/members/{pending.id}/approve"), 403, "forbidden")

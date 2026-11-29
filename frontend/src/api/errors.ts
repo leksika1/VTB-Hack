@@ -1,12 +1,14 @@
 export class ApiError extends Error {
   readonly field?: string;
   readonly status?: number;
+  readonly code?: string;
 
-  constructor(message: string, field?: string, status?: number) {
+  constructor(message: string, field?: string, status?: number, code?: string) {
     super(message);
     this.name = 'ApiError';
     this.field = field;
     this.status = status;
+    this.code = code;
   }
 }
 

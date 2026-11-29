@@ -8,28 +8,31 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from .. import clock
 from ..models import Payment, new_id, now_ms
+from ..validation import MAX_YEAR
 
 MAX_OCCURRENCES_PER_RUN = 64
 
 
-def _add_months(value: date, months: int) -> date:
+def _add_months(value: date, months: int, anchor_day: int | None = None) -> date:
     index = value.year * 12 + value.month - 1 + months
     year, month0 = divmod(index, 12)
     month = month0 + 1
-    return date(year, month, min(value.day, calendar.monthrange(year, month)[1]))
+    day = max(1, min(int(anchor_day or value.day), 31))
+    return date(year, month, min(day, calendar.monthrange(year, month)[1]))
 
 
 def next_due(value: date, rule: dict) -> date:
     frequency = rule.get("frequency", "monthly")
     interval = max(int(rule.get("interval", 1)), 1)
+    anchor_day = rule.get("anchorDay")
     if frequency == "weekly":
         return value + timedelta(weeks=interval)
     if frequency == "monthly":
-        return _add_months(value, interval)
+        return _add_months(value, interval, anchor_day)
     if frequency == "quarterly":
-        return _add_months(value, 3 * interval)
+        return _add_months(value, 3 * interval, anchor_day)
     if frequency == "yearly":
-        return _add_months(value, 12 * interval)
+        return _add_months(value, 12 * interval, anchor_day)
     if frequency == "custom":
         unit = rule.get("unit")
         if unit == "days":
@@ -37,11 +40,13 @@ def next_due(value: date, rule: dict) -> date:
         if unit == "weeks":
             return value + timedelta(weeks=interval)
         if unit == "months":
-            return _add_months(value, interval)
+            return _add_months(value, interval, anchor_day)
     raise ValueError("Неподдерживаемая периодичность")
 
 
 def _allowed(next_date: date, next_sequence: int, rule: dict) -> bool:
+    if next_date.year > MAX_YEAR:
+        return False
     mode = rule.get("endMode", "never")
     if mode == "date":
         return bool(rule.get("endDate")) and next_date <= date.fromisoformat(rule["endDate"])
@@ -55,7 +60,8 @@ async def start_series(db: AsyncSession, payment: Payment, rule: dict | None = N
     payment.series_id = payment.series_id or payment.id
     payment.series_month = payment.due_date.strftime("%Y-%m")
     payment.series_sequence = payment.series_sequence or 1
-    payment.recurrence_rule = rule or {"frequency": "monthly", "interval": 1, "endMode": "never"}
+    payment.recurrence_rule = dict(rule or {"frequency": "monthly", "interval": 1, "endMode": "never"})
+    payment.recurrence_rule.setdefault("anchorDay", payment.due_date.day)
     await db.flush()
     await ensure_next(db, payment)
 
@@ -109,16 +115,26 @@ async def ensure_next(db: AsyncSession, payment: Payment) -> int:
     """Создать ровно следующее вхождение, если серия ещё не закончилась."""
     if not payment.recurring or not payment.series_id or not payment.recurrence_rule:
         return 0
-    next_date = next_due(payment.due_date, payment.recurrence_rule)
+    rule = dict(payment.recurrence_rule)
+    if "anchorDay" not in rule:
+        # Старые серии не хранили исходный день. Восстанавливаем его по первому вхождению,
+        # чтобы уже созданное 28 февраля не превратило 31-е число в постоянное 28-е.
+        first_due = await db.scalar(
+            select(Payment.due_date).where(Payment.series_id == payment.series_id)
+            .order_by(Payment.series_sequence.asc().nullslast(), Payment.due_date, Payment.created_at).limit(1)
+        )
+        rule["anchorDay"] = (first_due or payment.due_date).day
+        payment.recurrence_rule = rule
+    next_date = next_due(payment.due_date, rule)
     sequence = (payment.series_sequence or 1) + 1
-    if not _allowed(next_date, sequence, payment.recurrence_rule):
+    if not _allowed(next_date, sequence, rule):
         return 0
     result = await db.execute(insert(Payment).values(
         id=new_id(), family_id=payment.family_id, title=payment.title, amount_kop=payment.amount_kop,
         category=payment.category, due_date=next_date, status="upcoming", author_id=payment.author_id,
         created_at=now_ms(), recurring=True, series_id=payment.series_id,
         series_month=next_date.strftime("%Y-%m"), series_sequence=sequence,
-        recurrence_rule=payment.recurrence_rule, account_mode=payment.account_mode, source=payment.source,
+        recurrence_rule=rule, account_mode=payment.account_mode, source=payment.source,
         split_mode=payment.split_mode, split_members=payment.split_members, split_shares=payment.split_shares,
         amount_mode=payment.amount_mode, payment_method=payment.payment_method,
         autopay_type=payment.autopay_type, provider_category=payment.provider_category,

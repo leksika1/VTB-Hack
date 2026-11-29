@@ -1,7 +1,6 @@
 import { useState, type ReactNode } from 'react';
 import {
   deletePayment,
-  errorMessage,
   issuePaymentInvoice,
   payPayment,
   setPaymentPaid,
@@ -31,10 +30,9 @@ export function PaymentDetailsModal({ paymentId }: { paymentId: string }) {
   const setPaid = useAsyncAction(setPaymentPaid);
   const remove = useAsyncAction(deletePayment);
   const invoice = useAsyncAction(issuePaymentInvoice);
+  const pay = useAsyncAction(payPayment);
   const [confirmPay, setConfirmPay] = useState(false);
   const [confirmDelete, setConfirmDelete] = useState(false);
-  const [paying, setPaying] = useState(false);
-  const [actionError, setActionError] = useState<string | null>(null);
   const [shortage, setShortage] = useState<number | null>(null);
   const [invoiceAmount, setInvoiceAmount] = useState('');
 
@@ -50,20 +48,15 @@ export function PaymentDetailsModal({ paymentId }: { paymentId: string }) {
   };
 
   const payNow = async () => {
-    setPaying(true);
-    setActionError(null);
     setShortage(null);
-    try {
-      const expense = await payPayment(paymentId);
-      setConfirmPay(false);
-      toast(expense ? `«${payment?.title ?? 'Платёж'}» оплачен с общего счёта` : 'Платёж уже оплачен');
-      await details.refetch();
-    } catch (error) {
-      setActionError(errorMessage(error));
-      if (error instanceof SharedAccountShortageError) setShortage(error.shortage);
-    } finally {
-      setPaying(false);
+    const result = await pay.run(paymentId);
+    if (!result.ok) {
+      if (result.error instanceof SharedAccountShortageError) setShortage(result.error.shortage);
+      return;
     }
+    setConfirmPay(false);
+    toast(result.value ? `«${payment?.title ?? 'Платёж'}» оплачен с общего счёта` : 'Платёж уже оплачен');
+    await details.refetch();
   };
 
   const togglePaid = async (paid: boolean) => {
@@ -100,10 +93,10 @@ export function PaymentDetailsModal({ paymentId }: { paymentId: string }) {
 
   if (confirmPay && payment) {
     return <ConfirmDialog title={`Оплатить «${payment.title}»?`} confirmLabel="Оплатить" tone="primary"
-      pending={paying} error={actionError} onCancel={() => {
-        if (paying) return;
+      pending={pay.pending} error={pay.error} onCancel={() => {
+        if (pay.pending) return;
         setConfirmPay(false);
-        setActionError(null);
+        pay.reset();
         setShortage(null);
       }} onConfirm={payNow}>
       <p>{formatCurrency(payment.amount)} будут списаны с общего семейного счёта.</p>
@@ -191,7 +184,7 @@ export function PaymentDetailsModal({ paymentId }: { paymentId: string }) {
           <Button size="sm" variant="secondary" icon={<Refresh size={15} />} loading={invoice.pending}
             disabled={!!validateAmount(invoiceAmount)} onClick={emulateInvoice}>Эмулировать счёт от поставщика</Button>
         </section>}
-        {(setPaid.error || actionError) && <FormError>{setPaid.error || actionError}</FormError>}
+        {(setPaid.error || pay.error) && <FormError>{setPaid.error || pay.error}</FormError>}
       </div>
     </Modal>
   );

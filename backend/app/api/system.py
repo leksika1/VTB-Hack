@@ -8,20 +8,22 @@ from starlette.background import BackgroundTask
 
 from .. import db, realtime
 from ..config import get_settings
-from ..deps import Authorization, resolve_member
-from ..errors import TooManyRequests
+from ..deps import BearerCredentials, authorization_value, resolve_member
+from ..errors import PendingApproval, TooManyRequests, Unauthorized
 from ..ratelimit import check_member_limit
 from ..infra import get_redis
+from ..schemas import HealthOut, ReadyOut
 
 router = APIRouter()
 
 
-@router.get("/health", tags=["system"], summary="Процесс жив (liveness)")
+@router.get("/health", response_model=HealthOut, tags=["system"], summary="Процесс жив (liveness)")
 async def health():
     return {"status": "ok", "service": "backend"}
 
 
-@router.get("/ready", tags=["system"], summary="Готов принимать трафик: доступны БД и Redis (readiness)")
+@router.get("/ready", response_model=ReadyOut, tags=["system"],
+            summary="Готов принимать трафик: доступны БД и Redis (readiness)")
 async def ready():
     checks: dict[str, str] = {}
     try:
@@ -45,14 +47,17 @@ async def ready():
     response_class=StreamingResponse,
     responses={200: {"content": {"text/event-stream": {}}}},
 )
-async def events(request: Request, authorization: Authorization = None):
+async def events(request: Request, credentials: BearerCredentials):
     """
     Держит соединение и присылает `event: changed` каждый раз, когда кто-то из семьи изменил данные.
     Клиент в ответ перечитывает `GET /api/state`. Раз в EVENTS_HEARTBEAT_SECONDS приходит комментарий `: ping`.
     """
     # Своя короткая сессия: соединение с БД не держится всё время, пока открыт поток
+    authorization = authorization_value(credentials)
     async with db.session() as session:
         member = await resolve_member(session, authorization)
+    if not member.active:
+        raise PendingApproval()
     family_id, member_id = member.family_id, member.id
     await check_member_limit(member_id, write=False)
     settings = get_settings()
@@ -79,15 +84,29 @@ async def events(request: Request, authorization: Authorization = None):
         await asyncio.shield(cleanup)
 
     async def stream():
+        async def session_is_active() -> bool:
+            # Сессия и статус перепроверяются короткой отдельной транзакцией: исключение участника,
+            # выход или TTL закрывают уже открытый поток, не только следующий HTTP-запрос.
+            try:
+                async with db.session() as session:
+                    current = await resolve_member(session, authorization)
+            except Unauthorized:
+                return False
+            return current.active and current.id == member_id and current.family_id == family_id
+
         try:
             yield f"event: ready\ndata: {json.dumps({'memberId': member_id})}\n\n"
             while not await request.is_disconnected():
                 try:
                     event = await asyncio.wait_for(queue.get(), timeout=heartbeat)
                 except TimeoutError:
+                    if not await session_is_active():
+                        break
                     await realtime.refresh_stream(member_id, stream_id)
                     yield ": ping\n\n"
                     continue
+                if not await session_is_active():
+                    break
                 yield f"event: {event['type']}\ndata: {json.dumps(event)}\n\n"
         finally:
             await release()

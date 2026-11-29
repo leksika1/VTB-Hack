@@ -49,15 +49,24 @@ class HttpProvider:
         self._jwks: tuple[float, dict] | None = None
 
     async def _get_json(self, url: str) -> dict:
-        async with httpx.AsyncClient(timeout=5, follow_redirects=False) as client:
-            r = await client.get(url)
-            r.raise_for_status()
-            return r.json()
+        try:
+            async with httpx.AsyncClient(timeout=5, follow_redirects=False) as client:
+                r = await client.get(url)
+                r.raise_for_status()
+                data = r.json()
+        except (httpx.HTTPError, ValueError):
+            raise OidcError() from None
+        if not isinstance(data, dict):
+            raise OidcError()
+        return data
 
     async def discovery(self) -> dict:
         if not self._discovery or self._discovery[0] < time.time():
             doc = await self._get_json(f"{self.issuer}/.well-known/openid-configuration")
-            if doc.get("issuer", "").rstrip("/") != self.issuer:
+            required = ("authorization_endpoint", "token_endpoint", "jwks_uri")
+            if doc.get("issuer", "").rstrip("/") != self.issuer or any(
+                not isinstance(doc.get(field), str) or not doc[field] for field in required
+            ):
                 raise OidcError("Провайдер вернул чужой issuer")
             self._discovery = (time.time() + CACHE_SECONDS, doc)
         return self._discovery[1]
@@ -72,14 +81,18 @@ class HttpProvider:
 
     async def exchange(self, code: str, redirect_uri: str, verifier: str) -> str:
         token_endpoint = (await self.discovery())["token_endpoint"]
-        async with httpx.AsyncClient(timeout=5, follow_redirects=False) as client:
-            r = await client.post(token_endpoint, data={
-                "grant_type": "authorization_code", "code": code, "redirect_uri": redirect_uri,
-                "client_id": self.client_id, "client_secret": self.client_secret, "code_verifier": verifier,
-            })
-        if r.status_code != 200 or "id_token" not in r.json():
+        try:
+            async with httpx.AsyncClient(timeout=5, follow_redirects=False) as client:
+                r = await client.post(token_endpoint, data={
+                    "grant_type": "authorization_code", "code": code, "redirect_uri": redirect_uri,
+                    "client_id": self.client_id, "client_secret": self.client_secret, "code_verifier": verifier,
+                })
+            data = r.json() if r.status_code == 200 else {}
+        except (httpx.HTTPError, ValueError):
+            raise OidcError() from None
+        if not isinstance(data, dict) or not isinstance(data.get("id_token"), str) or not data["id_token"]:
             raise OidcError()
-        return r.json()["id_token"]
+        return data["id_token"]
 
 
 class MockProvider:
@@ -167,7 +180,7 @@ async def validate_id_token(
         )
     except OidcError:
         raise
-    except (jwt.PyJWTError, ValueError, KeyError, httpx.HTTPError):
+    except (jwt.PyJWTError, TypeError, ValueError, KeyError, httpx.HTTPError):
         raise OidcError() from None
     if not secrets.compare_digest(str(claims.get("nonce", "")), nonce):
         raise OidcError()

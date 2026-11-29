@@ -8,6 +8,7 @@ from ..models import Budget
 from ..schemas import (
     BudgetIn,
     BudgetOut,
+    AutopayCatalogOut,
     CopyPaymentsIn,
     CopyPaymentsOut,
     ExpenseIn,
@@ -104,7 +105,8 @@ async def list_payments(member: CurrentMember, db: Db, month: str | None = Query
     return [PaymentOut.of(p) for p in await finance.list_payments(db, member.family_id, month)]
 
 
-@router.get("/payments/autopay-catalog", tags=["payments"], summary="Справочник полей автоплатежа")
+@router.get("/payments/autopay-catalog", response_model=AutopayCatalogOut,
+            tags=["payments"], summary="Справочник полей автоплатежа")
 async def get_autopay_catalog(member: CurrentMember):
     return finance.autopay_catalog()
 

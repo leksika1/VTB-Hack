@@ -67,6 +67,17 @@ def test_tokens_are_not_exposed(api):
     assert anna.token not in state and anna.token not in family
 
 
+def test_logout_revokes_only_current_session(api, new_client):
+    anna = create_family(api)
+    login_id = anna.get("/api/me").json()["loginId"]
+    other = new_client()
+    second = other.post("/api/auth/login", json={"loginId": login_id}).json()
+
+    assert anna.post("/api/auth/logout").status_code == 204
+    assert_error(anna.get("/api/state"), 401, "unauthorized")
+    assert other.get("/api/state", headers=auth(second["token"])).status_code == 200
+
+
 def test_inactive_session_expires(api, needs_db):
     anna = create_family(api)
     ninety_one_days = 91 * 86_400_000

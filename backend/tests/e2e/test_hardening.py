@@ -22,7 +22,7 @@ def test_request_body_size_limit(api):
     assert anna.get("/api/expenses").json() == []
 
 
-def test_body_without_length_is_rejected(api):
+def test_small_body_without_length_is_buffered_and_processed(api):
     anna = create_family(api)
 
     def chunks():
@@ -31,10 +31,20 @@ def test_body_without_length_is_rejected(api):
 
     r = api.post("/api/expenses", content=chunks(),
                  headers={**auth(anna.token), "Content-Type": "application/json"})
-    # Через nginx тело приходит уже с длиной (nginx буферизует запрос) — тогда запрос проходит
-    assert r.status_code in (411, 201)
-    if r.status_code == 411:
-        assert_error(r, 411, "length_required")
+    assert r.status_code == 201
+
+
+def test_streamed_body_cannot_bypass_size_limit(api):
+    anna = create_family(api)
+
+    def chunks():
+        for _ in range(70):
+            yield b"x" * 1024
+
+    r = api.post("/api/expenses", content=chunks(),
+                 headers={**auth(anna.token), "Content-Type": "application/json"})
+    assert_error(r, 413, "payload_too_large")
+    assert r.headers["x-content-type-options"] == "nosniff"
 
 
 def test_read_rate_limit_per_member(new_client):

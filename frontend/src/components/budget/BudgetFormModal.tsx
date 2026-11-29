@@ -9,7 +9,7 @@ import { budgetKey, useDataStore } from '../../store/dataStore';
 import { useFamilyStore } from '../../store/familyStore';
 import { useUIStore } from '../../store/uiStore';
 import { ALL_CATEGORIES, CATEGORIES, emptyCategoryRecord } from '../../utils/categories';
-import { amountToInput, formatCurrency, parseAmount, validateAmount } from '../../utils/currency';
+import { amountToInput, formatCurrency, fromKopecks, parseAmount, sumAmounts, toKopecks, validateAmount } from '../../utils/currency';
 import { formatMonthIn, formatMonthKey, formatMonthLower, shiftMonth } from '../../utils/date';
 import { Modal } from '../ui/Modal';
 import { AmountField, FormError } from '../ui/Field';
@@ -76,11 +76,11 @@ export function BudgetFormModal({ focus }: BudgetFormModalProps) {
   const planErrors = Object.fromEntries(
     ALL_CATEGORIES.map((k) => [k, plans[k].trim() ? validateAmount(plans[k], { allowZero: true }) : null])
   ) as Record<ExpenseCategory, string | null>;
-  const allocated = Math.round(ALL_CATEGORIES.reduce((s, k) => s + (parseAmount(plans[k]) ?? 0), 0) * 100) / 100;
+  const allocated = sumAmounts(ALL_CATEGORIES.map((key) => parseAmount(plans[key]) ?? 0));
   // The total is optional: limits for a few categories are enough, then the plan is their sum
   const autoTotal = !total.trim();
   const totalNum = autoTotal ? allocated : parseAmount(total) ?? 0;
-  const unallocated = Math.round((totalNum - allocated) * 100) / 100;
+  const unallocated = fromKopecks(toKopecks(totalNum) - toKopecks(allocated));
   const overAllocated = unallocated < 0;
   const totalProblem = autoTotal
     ? allocated > 0
@@ -88,12 +88,12 @@ export function BudgetFormModal({ focus }: BudgetFormModalProps) {
       : 'Укажите общий бюджет или лимит хотя бы одной категории'
     : validateAmount(total) ?? (overAllocated ? 'Лимиты категорий больше общего бюджета — поднимите бюджет или уменьшите лимиты' : null);
   const totalError = submitted ? totalProblem : null;
-  const committed = current.spent + current.reserved;
+  const committed = sumAmounts([current.spent, current.reserved]);
 
   // Gap of the focused category from the limits typed in the form, so it shrinks as the user edits them
   const used = (k: ExpenseCategory) => {
     const c = current.categories.find((x) => x.key === k)!;
-    return c.spent + c.reserved;
+    return sumAmounts([c.spent, c.reserved]);
   };
   const freeIn = (k: ExpenseCategory) => round((parseAmount(plans[k]) ?? 0) - used(k));
   const focused = focus && month === viewedMonth ? focus : null;
@@ -312,5 +312,5 @@ function CoverPanel({ category, need, moved, sources, unallocated, onCover }: Co
 }
 
 function round(n: number): number {
-  return Math.round(n * 100) / 100;
+  return fromKopecks(toKopecks(n));
 }

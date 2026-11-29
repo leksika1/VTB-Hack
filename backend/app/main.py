@@ -7,7 +7,7 @@ from fastapi.middleware.cors import CORSMiddleware
 
 from . import db, infra, maintenance, realtime
 from .api import auth, family, finance, me, money, planning, system
-from .config import get_settings
+from .config import get_settings, validate_startup
 from .errors import install_error_handlers
 from .middleware import BodySizeLimitMiddleware, RequestContextMiddleware, setup_logging
 from .schemas import ErrorOut
@@ -22,10 +22,9 @@ def create_app() -> FastAPI:
     async def lifespan(_: FastAPI):
         # Схему ведут миграции (alembic upgrade head) — их запускает контейнер перед стартом
         setup_logging(settings.log_level)
+        validate_startup(settings, log)
         db.init_engine(settings.database_url)
         await infra.init_redis(settings.redis_url)
-        if settings.oidc_mock:
-            log.warning("OIDC_MOCK=true: включён тестовый провайдер входа — только для демо и тестов")
         realtime.start_listener()
         if settings.seed_showcase:
             from .seed import ensure_showcase
@@ -59,7 +58,7 @@ def create_app() -> FastAPI:
         docs_url="/api/docs" if docs else None,
         redoc_url="/api/redoc" if docs else None,
         openapi_url="/api/openapi.json" if docs else None,
-        responses={code: {"model": ErrorOut} for code in (400, 401, 403, 404, 409, 413, 422, 429)},
+        responses={code: {"model": ErrorOut} for code in (400, 401, 403, 404, 409, 413, 422, 429, 500, 503)},
     )
     app.add_middleware(
         CORSMiddleware,
@@ -68,10 +67,11 @@ def create_app() -> FastAPI:
         allow_headers=["Authorization", "Content-Type", "Idempotency-Key", "X-Request-ID"],
         expose_headers=["X-Request-ID"],
     )
-    app.add_middleware(RequestContextMiddleware)
-    # Последний добавленный — внешний: большие тела отсекаются раньше всего остального
+    # BodySizeLimit не передаёт большое тело в FastAPI; RequestContext снаружи добавляет единые
+    # request-id/security-заголовки и к ранним ответам 413.
     app.add_middleware(BodySizeLimitMiddleware, max_bytes=settings.max_body_bytes,
                        overrides={"/api/imports": settings.max_import_bytes})
+    app.add_middleware(RequestContextMiddleware)
     install_error_handlers(app)
 
     # /health без префикса — для healthcheck контейнера

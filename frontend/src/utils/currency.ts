@@ -12,9 +12,24 @@ const kopecksFormatter = new Intl.NumberFormat('ru-RU', {
   maximumFractionDigits: 2,
 });
 
+/** Convert an API amount to the integer unit used for all client-side arithmetic. */
+export function toKopecks(amount: number): number {
+  return Math.round(amount * 100);
+}
+
+export function fromKopecks(kopecks: number): number {
+  return kopecks / 100;
+}
+
+export function sumAmounts(amounts: Iterable<number>): number {
+  let total = 0;
+  for (const amount of amounts) total += toKopecks(amount);
+  return fromKopecks(total);
+}
+
 /** 12 500 ₽, or 12 500,50 ₽ when there are kopecks */
 export function formatCurrency(amount: number): string {
-  const rounded = Math.round(amount * 100) / 100;
+  const rounded = fromKopecks(toKopecks(amount));
   return Number.isInteger(rounded) ? wholeFormatter.format(rounded) : kopecksFormatter.format(rounded);
 }
 

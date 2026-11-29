@@ -40,6 +40,13 @@ def test_rejects_unusable_files():
         parse_statement("Дата;Сумма\n" + "x" * 1_100_000)
 
 
+def test_huge_statement_amount_is_not_importable():
+    parsed = parse_statement("Дата;Сумма;Описание\n01.10.2026;-100000001;Переполнение\n")
+    assert len(parsed.rows) == 1
+    assert parsed.rows[0].amount_kop is None
+    assert parsed.rows[0].error == "Не удалось прочитать сумму"
+
+
 def test_fingerprints_distinguish_identical_purchases():
     parsed = parse_statement("Дата;Сумма;Описание\n01.10.2026;-100;Кофе\n01.10.2026;-100;Кофе\n")
     first, second = fingerprints(parsed.rows)
