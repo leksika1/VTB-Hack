@@ -58,17 +58,17 @@ docker compose -f docker-compose.yml -f docker-compose.e2e.yml down -v
 backend/tests/
   unit/test_rules.py        формулы месяца, статусы категорий, вердикты покупки, проверки ввода
   e2e/test_system.py        health, ready, OpenAPI, формат ошибок, CORS, X-Request-ID
-  e2e/test_family.py        семья, приглашения, вход, выход, демо, смена участника, /state
+  e2e/test_family.py        единая роль, владелец, заявки, выход и /state
   e2e/test_budgets.py       бюджет месяца: создание, правка, проверки, идемпотентность
   e2e/test_expenses.py      расходы: CRUD, права, сортировка, копейки, идемпотентность
   e2e/test_payments.py      платежи: CRUD, оплата и отмена, перенос месяца
   e2e/test_summary.py       сводка, статусы категорий, проверка покупки
   e2e/test_security.py      токены, изоляция семей, срок сессий, лимиты, X-Forwarded-For
   e2e/test_hardening.py     заголовки, размер тела, лимит чтений и потоков, смена кода, предел записей
-  e2e/test_roles.py         роли, детские приглашения, права ребёнка, смена роли, исключение
-  e2e/test_allowance.py     карманные деньги, «кто платил», запросы на покупку
+  e2e/test_invite_links.py ссылки с подтверждением, отзыв и срок действия
+  e2e/test_v2.py            владелец, loginId, доли, платежи, аналитика и календарь
   e2e/test_receipts.py      QR-код чека и защита от повторного добавления
-  e2e/test_planning.py      цели, повторяющиеся платежи, прогноз, расчёты между взрослыми
+  e2e/test_planning.py      цели, повторяющиеся платежи и прогноз
   e2e/test_notifications.py уведомления, e-mail с подтверждением
   e2e/test_imports.py       импорт выписки
   e2e/test_oidc.py          вход через ВТБ ID на тестовом провайдере
@@ -88,7 +88,8 @@ pytest -q tests/unit               # только формулы, ~1 с
 pytest -q tests/e2e -k payments    # выборочно
 
 # те же e2e против стека docker compose (nginx → 2 × backend → Postgres + Redis)
-E2E_BASE_URL=http://127.0.0.1:18080 E2E_DATABASE_URL=postgresql+asyncpg://family:family@127.0.0.1:55433/family pytest -q tests/e2e
+# DATA_ENCRYPTION_KEY — тот же, что у стека в docker-compose.e2e.yml: тесты с доступом к базе пишут зашифрованные поля
+E2E_BASE_URL=http://127.0.0.1:18080 E2E_DATABASE_URL=postgresql+asyncpg://family:family@127.0.0.1:55433/family \n  DATA_ENCRYPTION_KEY=MDEyMzQ1Njc4OTAxMjM0NTY3ODkwMTIzNDU2Nzg5MDE= pytest -q tests/e2e
 ```
 
 Тесты сами создают отдельную базу `e2e_<случайное>` на сервере `TEST_DATABASE_URL`, накатывают на неё

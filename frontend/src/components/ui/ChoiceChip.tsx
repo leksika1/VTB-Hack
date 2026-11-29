@@ -1,10 +1,11 @@
 import { Chips, type ChipsProps } from '@admiral-ds/react-ui';
+import { Check } from './icons';
 
-type ChoiceChipProps = Pick<ChipsProps, 'children' | 'dimension' | 'disabled' | 'iconStart' | 'onClick'> & {
+type ChoiceChipProps = Pick<ChipsProps, 'children' | 'className' | 'dimension' | 'disabled' | 'iconStart' | 'onClick'> & {
   selected: boolean;
 };
 
-export function ChoiceChip({ selected, disabled, onClick, ...props }: ChoiceChipProps) {
+export function ChoiceChip({ selected, disabled, onClick, className = '', iconStart, ...props }: ChoiceChipProps) {
   return (
     <Chips
       {...props}
@@ -12,6 +13,8 @@ export function ChoiceChip({ selected, disabled, onClick, ...props }: ChoiceChip
       aria-pressed={selected}
       aria-disabled={disabled}
       appearance="filled"
+      className={`choice-chip ${className}`}
+      iconStart={selected ? <Check size={16} aria-hidden /> : iconStart}
       selected={selected}
       disabled={disabled}
       onClick={disabled ? undefined : onClick}

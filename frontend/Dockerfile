@@ -59,9 +59,21 @@ server {
     send_timeout 15s;
     keepalive_timeout 30s;
     # С запасом над лимитом backend (64 КБ): обычное превышение backend объяснит понятной ошибкой,
-    # а заведомо огромные тела nginx отсечёт, не передавая дальше
+    # а заведомо огромные тела nginx отсечёт, не передавая дальше. Для CSV ниже отдельное исключение
     client_max_body_size 128k;
     limit_conn perip ${CONN_PER_IP};
+
+    # Отказы самого nginx — в том же JSON-формате ошибок, что у backend, чтобы клиенту не разбирать HTML
+    error_page 413 = @payload_too_large;
+    error_page 429 = @rate_limited;
+    location @payload_too_large {
+        default_type application/json;
+        return 413 '{"error":{"code":"payload_too_large","message":"Слишком большой запрос","field":null}}';
+    }
+    location @rate_limited {
+        default_type application/json;
+        return 429 '{"error":{"code":"rate_limited","message":"Слишком много запросов. Подождите минуту и попробуйте снова.","field":null}}';
+    }
 
     # ── Заголовки безопасности ──
     # Скрипты и стили только свои; никаких внешних ресурсов (в т.ч. шрифтов) — работает в закрытом контуре
@@ -91,6 +103,7 @@ server {
         proxy_buffering off;
         proxy_cache off;
         proxy_read_timeout 1h;
+        send_timeout 1h;
         include /etc/nginx/snippets/api-headers.conf;
     }
 
@@ -105,6 +118,20 @@ server {
         proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
         proxy_set_header X-Forwarded-Proto $scheme;
         proxy_read_timeout 30s;
+        include /etc/nginx/snippets/api-headers.conf;
+    }
+
+    # Метрики наружу проходят только с Bearer-заголовком; сам токен проверяет backend.
+    location = /api/metrics {
+        if ($http_authorization = "") { return 404; }
+        limit_req zone=api burst=${API_BURST} nodelay;
+        resolver 127.0.0.11 valid=10s ipv6=off;
+        set $backend_upstream ${BACKEND_UPSTREAM};
+        proxy_pass $backend_upstream;
+        proxy_set_header Host $host;
+        proxy_set_header Authorization $http_authorization;
+        proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
+        proxy_set_header X-Forwarded-Proto $scheme;
         include /etc/nginx/snippets/api-headers.conf;
     }
 
@@ -133,6 +160,7 @@ server {
 
     location / {
         limit_req zone=static burst=100 nodelay;
+        expires -1;
         try_files $uri $uri/ /index.html;
     }
 }

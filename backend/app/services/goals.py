@@ -5,12 +5,13 @@ from datetime import date
 from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from .. import clock
+from .. import audit, clock
 from ..errors import Conflict, Forbidden, NotFound, ValidationFailed
-from ..models import Goal, GoalContribution, Member, now_ms
+from ..models import AccountContribution, Goal, GoalContribution, Member, now_ms
 from ..schemas import ContributionIn, ContributionOut, GoalIn, GoalOut
-from ..validation import amount_to_kop, kop_to_amount, month_bounds, parse_date, shift_month
-from . import allowance, notifications
+from ..validation import amount_to_kop, clean_name, kop_to_amount, money_text, month_bounds, parse_date, shift_month
+from . import notifications
+from .finance import check_capacity
 
 MAX_ACTIVE_GOALS = 20
 ETA_WINDOW_MONTHS = 3
@@ -64,11 +65,7 @@ async def to_out(db: AsyncSession, goal: Goal) -> GoalOut:
 
 
 def _clean(body: GoalIn) -> tuple[str, int, date | None]:
-    title = (body.title or "").strip()
-    if not title:
-        raise ValidationFailed("Укажите название цели", "title")
-    if len(title) > 80:
-        raise ValidationFailed("Название длиннее 80 символов", "title")
+    title = clean_name(body.title, "title", "Укажите название цели", max_len=80)
     deadline = parse_date(body.deadline, "deadline") if body.deadline else None
     if deadline and deadline < clock.today():
         raise ValidationFailed("Срок не может быть в прошлом", "deadline")
@@ -111,6 +108,8 @@ async def create_goal(db: AsyncSession, member: Member, body: GoalIn) -> Goal:
     goal = Goal(family_id=member.family_id, title=title, target_kop=target, deadline=deadline, created_by=member.id)
     db.add(goal)
     await db.flush()
+    audit.record(db, member, "goal.create", entity_type="goal", entity_id=goal.id,
+                 summary=f"Создана цель «{goal.title}»")
     return goal
 
 
@@ -119,6 +118,8 @@ async def update_goal(db: AsyncSession, member: Member, goal_id: str, body: Goal
     goal.title, goal.target_kop, goal.deadline = _clean(body)
     await _refresh_status(db, goal)
     await db.flush()
+    audit.record(db, member, "goal.update", entity_type="goal", entity_id=goal.id,
+                 summary=f"Изменена цель «{goal.title}»")
     return goal
 
 
@@ -126,6 +127,8 @@ async def archive_goal(db: AsyncSession, member: Member, goal_id: str) -> Goal:
     goal = await _goal(db, member, goal_id, lock=True)
     goal.status = "archived"
     await db.flush()
+    audit.record(db, member, "goal.archive", entity_type="goal", entity_id=goal.id,
+                 summary=f"Цель «{goal.title}» перенесена в архив")
     return goal
 
 
@@ -133,8 +136,11 @@ async def delete_goal(db: AsyncSession, member: Member, goal_id: str) -> None:
     goal = await _goal(db, member, goal_id, lock=True)
     if await _saved(db, goal.id) or await db.scalar(select(GoalContribution.id).where(GoalContribution.goal_id == goal.id)):
         raise Conflict("У цели есть взносы — её можно только архивировать")
+    title = goal.title
     await db.delete(goal)
     await db.flush()
+    audit.record(db, member, "goal.delete", entity_type="goal", entity_id=goal_id,
+                 summary=f"Удалена цель «{title}»")
 
 
 async def list_contributions(db: AsyncSession, member: Member, goal_id: str) -> list[ContributionOut]:
@@ -146,7 +152,9 @@ async def list_contributions(db: AsyncSession, member: Member, goal_id: str) -> 
     return [ContributionOut.of(c) for c in rows]
 
 
-async def contribute(db: AsyncSession, member: Member, goal_id: str, body: ContributionIn) -> tuple[Goal, GoalContribution, bool]:
+async def contribute(
+    db: AsyncSession, member: Member, goal_id: str, body: ContributionIn,
+) -> tuple[Goal, GoalContribution, AccountContribution]:
     # Блокировка цели: статус «достигнута» считается по сумме взносов, параллельные взносы — по очереди
     goal = await _goal(db, member, goal_id, lock=True)
     if goal.status == "archived":
@@ -155,19 +163,26 @@ async def contribute(db: AsyncSession, member: Member, goal_id: str, body: Contr
     on = parse_date(body.date) if body.date else clock.today()
     if on > clock.today():
         raise ValidationFailed("Дата взноса не может быть в будущем", "date")
-    if not member.is_parent:
-        await allowance.check_child_spending(db, member, amount, on)
     contribution = GoalContribution(goal_id=goal.id, family_id=goal.family_id, member_id=member.id,
                                     amount_kop=amount, date=on)
     db.add(contribution)
     await db.flush()
+    await check_capacity(db, AccountContribution, goal.family_id)
+    account_contribution = AccountContribution(
+        family_id=goal.family_id, member_id=member.id, goal_contribution_id=contribution.id,
+        amount_kop=amount, date=on,
+    )
+    db.add(account_contribution)
     achieved = await _refresh_status(db, goal)
     await db.flush()
     if achieved:
         await notifications.notify(db, goal.family_id, await notifications.everyone(db, goal.family_id),
                                    "goal_achieved", f"Цель «{goal.title}» накоплена!", "Поздравляем всю семью",
                                    {"goalId": goal.id}, dedupe_key=f"goal_achieved:{goal.id}:{goal.achieved_at}")
-    return goal, contribution, achieved
+    audit.record(db, member, "goal.contribution.create", entity_type="goal_contribution",
+                 entity_id=contribution.id,
+                 summary=f"Взнос в цель «{goal.title}» {money_text(amount)}")
+    return goal, contribution, account_contribution
 
 
 async def delete_contribution(db: AsyncSession, member: Member, goal_id: str, contribution_id: str) -> Goal:
@@ -175,12 +190,15 @@ async def delete_contribution(db: AsyncSession, member: Member, goal_id: str, co
     contribution = await db.get(GoalContribution, contribution_id)
     if contribution is None or contribution.goal_id != goal.id:
         raise NotFound("Взнос не найден")
-    if contribution.member_id != member.id:
-        raise Forbidden("Удалить можно только свой взнос")
+    # Все участники равноправно исправляют записи семьи.
+    amount = contribution.amount_kop
     await db.delete(contribution)
     await db.flush()
     await _refresh_status(db, goal)
     await db.flush()
+    audit.record(db, member, "goal.contribution.delete", entity_type="goal_contribution",
+                 entity_id=contribution_id,
+                 summary=f"Удалён взнос в цель «{goal.title}» {money_text(amount)}")
     return goal
 
 

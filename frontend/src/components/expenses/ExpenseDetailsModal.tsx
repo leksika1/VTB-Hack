@@ -1,27 +1,27 @@
 import { T } from '@admiral-ds/react-ui';
 import { useState } from 'react';
-import { Calendar, PayCash, Edit, DeleteIcon } from '../ui/icons';
+import { Calendar, Edit, DeleteIcon } from '../ui/icons';
+import { expenseShares } from '../../domain/familyAccount';
 import { deleteExpense } from '../../api/client';
 import { useAsyncAction } from '../../hooks/useAsyncAction';
 import { useDataStore } from '../../store/dataStore';
-import { resolveAuthorName, useFamilyStore, useIsParent } from '../../store/familyStore';
+import { resolveAuthorName, useFamilyStore } from '../../store/familyStore';
 import { useUIStore } from '../../store/uiStore';
 import { CATEGORIES } from '../../utils/categories';
 import { formatCurrency } from '../../utils/currency';
-import { formatDateShort, parseISODate } from '../../utils/date';
+import { formatDateShort } from '../../utils/date';
 import { Modal } from '../ui/Modal';
 import { Button } from '../ui/Button';
 import { ConfirmDialog } from '../ui/ConfirmDialog';
 import { CategoryIcon } from '../ui/Misc';
 
-/** Operation details. Edit is a regular action, delete is separated and confirmed. Any adult may fix any record. */
+/** Operation details. Edit is a regular action, delete is separated and confirmed. */
 export function ExpenseDetailsModal({ expenseId }: { expenseId: string }) {
   const closeModal = useUIStore((s) => s.closeModal);
   const openModal = useUIStore((s) => s.openModal);
   const addToast = useUIStore((s) => s.addToast);
   const family = useFamilyStore((s) => s.family);
   const currentUserId = useFamilyStore((s) => s.currentUserId);
-  const isParent = useIsParent();
   const expense = useDataStore((s) => s.expenses.find((e) => e.id === expenseId));
   const remove = useAsyncAction(deleteExpense);
   const [confirming, setConfirming] = useState(false);
@@ -34,13 +34,11 @@ export function ExpenseDetailsModal({ expenseId }: { expenseId: string }) {
     );
   }
 
-  const own = expense.authorId === currentUserId;
-  // Same rule as the server: an adult changes any expense; a child — only own, and not one bought by an approved request
-  const canManage = isParent || (own && !expense.requestId);
-  const authorName = resolveAuthorName(family, expense.authorId, expense.authorName);
+  // Same rule as the server: every active participant may edit family expenses.
+  const canManage = true;
+  const shares = expenseShares(expense);
   const payerId = expense.paidBy ?? expense.authorId;
   const payerName = resolveAuthorName(family, payerId, expense.authorName);
-  const created = new Date(expense.createdAt);
 
   const onDelete = async () => {
     const res = await remove.run(expense.id);
@@ -96,31 +94,21 @@ export function ExpenseDetailsModal({ expenseId }: { expenseId: string }) {
       </div>
       <dl className="divide-y divide-line text-[15px]">
         <DetailRow label="Категория" value={CATEGORIES[expense.category].label} />
-        <DetailRow label="Дата покупки" value={`${formatDateShort(expense.date)} ${parseISODate(expense.date).getFullYear()}`} />
-        <DetailRow label="Кто добавил" value={own ? `${authorName} (вы)` : authorName} />
-        {payerId !== expense.authorId && (
+        <DetailRow label="Дата покупки" value={`${formatDateShort(expense.date)} ${expense.date.slice(0, 4)}`} />
+        <DetailRow label="Источник" value={expense.source === 'shared' ? 'Общий счёт' : 'Личная карта'} />
+        {expense.source === 'personal' && payerId && (
           <DetailRow label="Кто платил" value={payerId === currentUserId ? `${payerName} (вы)` : payerName} />
         )}
-        <DetailRow
-          label="Запись создана"
-          value={created.toLocaleString('ru-RU', { day: 'numeric', month: 'long', hour: '2-digit', minute: '2-digit' })}
-        />
+        <DetailRow label="Деление" value={expense.splitMode === 'shares' ? 'В долях' : expense.splitMode === 'equal' ? 'Поровну' : 'Без деления'} />
+        {expense.splitMode === 'shares' && shares.map(({ id, amount }) => (
+          <DetailRow key={id} label={`${resolveAuthorName(family, id)} · ${(expense.splitShares?.[id] ?? 0) / 100}%`}
+            value={formatCurrency(amount / 100)} />
+        ))}
       </dl>
       {expense.paymentId && (
         <p className="mt-4 flex gap-2 text-sm text-ink-2 bg-surface-muted rounded-xl p-3">
           <Calendar size={17} className="shrink-0 text-ink-3" aria-hidden />
           Создано из обязательного платежа. Он учтён в расходах и больше не резервируется.
-        </p>
-      )}
-      {expense.requestId && (
-        <p className="mt-4 flex gap-2 text-sm text-ink-2 bg-surface-muted rounded-xl p-3">
-          <PayCash size={17} className="shrink-0 text-ink-3" aria-hidden />
-          Куплено по одобренному запросу. Карманные деньги эта покупка не уменьшает.
-        </p>
-      )}
-      {!canManage && (
-        <p className="mt-4 text-sm text-ink-3">
-          {expense.requestId ? 'Изменить покупку по запросу может взрослый участник семьи.' : `Изменить запись может ${authorName} или взрослый участник семьи.`}
         </p>
       )}
     </Modal>

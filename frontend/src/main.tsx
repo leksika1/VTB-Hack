@@ -8,12 +8,41 @@ import {
 import './index.css';
 import App from './App';
 import { useUIStore } from './store/uiStore';
-import { applyTheme, useMediaQuery } from './utils/theme';
+import { applyTheme, themeBackground, useMediaQuery } from './utils/theme';
 
-const shape: Theme['shape'] = { borderRadiusKind: 'Border radius 8' };
+const shape: Theme['shape'] = { borderRadiusKind: 'Border radius 10' };
 const themes = {
-  light: { ...LIGHT_THEME, shape },
-  dark: { ...DARK_THEME, shape },
+  light: {
+    ...LIGHT_THEME,
+    shape,
+    color: {
+      ...LIGHT_THEME.color,
+      'Neutral/Neutral 05': '#f2f4f7',
+      'Neutral/Neutral 10': '#e9edf2',
+      'Neutral/Neutral 20': '#e3e7ed',
+      'Neutral/Neutral 60': '#8a929e',
+      'Neutral/Neutral 70': '#5c6470',
+      'Neutral/Neutral 90': '#1a1f29',
+      'Primary/Primary 60 Main': '#0062ff',
+      'Primary/Primary 70': '#0050d1',
+    },
+  },
+  dark: {
+    ...DARK_THEME,
+    shape,
+    color: {
+      ...DARK_THEME.color,
+      'Neutral/Neutral 00': '#16191f',
+      'Neutral/Neutral 05': themeBackground.dark,
+      'Neutral/Neutral 10': '#20242d',
+      'Neutral/Neutral 20': '#2b313c',
+      'Neutral/Neutral 60': '#a2aab7',
+      'Neutral/Neutral 70': '#b2bac7',
+      'Neutral/Neutral 90': '#f3f4f6',
+      'Primary/Primary 60 Main': '#4f8cff',
+      'Primary/Primary 70': '#72a3ff',
+    },
+  },
 };
 
 // Charts and page layouts consume the same tokens as the styled Admiral components.

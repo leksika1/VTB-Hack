@@ -1,10 +1,10 @@
 import { useState, type FormEvent } from 'react';
 import { CalendarUpdate } from '../ui/icons';
-import type { AccountMode, ExpenseCategory } from '../../types';
+import type { ExpenseCategory, SplitMode } from '../../types';
 import { saveExpense } from '../../api/client';
 import { useAsyncAction, useRequestId } from '../../hooks/useAsyncAction';
 import { useDataStore } from '../../store/dataStore';
-import { resolveAuthorName, useCurrentUser, useFamilyStore, useIsParent } from '../../store/familyStore';
+import { useCurrentUser, useFamilyStore } from '../../store/familyStore';
 import { useUIStore } from '../../store/uiStore';
 import { amountToInput, parseAmount, validateAmount } from '../../utils/currency';
 import { daysFromToday, formatMonthIn, todayISO, toMonthKey } from '../../utils/date';
@@ -12,8 +12,9 @@ import { Modal } from '../ui/Modal';
 import { AmountField, Field, FieldError, FormError } from '../ui/Field';
 import { Button } from '../ui/Button';
 import { CategoryPicker } from '../ui/CategoryPicker';
-import { AccountModeField } from '../account/AccountModeField';
 import { RadioButton } from '@admiral-ds/react-ui';
+import { SplitField } from '../ui/SplitField';
+import { splitSharesFromInputs } from '../ui/split';
 
 interface ExpenseFormModalProps {
   expenseId?: string;
@@ -37,7 +38,6 @@ export function ExpenseFormModal({ expenseId, prefill }: ExpenseFormModalProps) 
   const setTab = useUIStore((s) => s.setTab);
   const user = useCurrentUser();
   const family = useFamilyStore((s) => s.family);
-  const isParent = useIsParent();
   const existing = useDataStore((s) => (expenseId ? s.expenses.find((e) => e.id === expenseId) : undefined));
   const requestId = useRequestId();
   const save = useAsyncAction(saveExpense);
@@ -48,35 +48,65 @@ export function ExpenseFormModal({ expenseId, prefill }: ExpenseFormModalProps) 
   const [date, setDate] = useState(existing?.date ?? defaultDate(viewedMonth));
   const initialPayer = existing ? existing.paidBy ?? existing.authorId : user?.id ?? null;
   const [paidBy, setPaidBy] = useState(initialPayer);
-  const [accountMode, setAccountMode] = useState<AccountMode>(existing ? existing.accountMode ?? 'outside' : 'shared_split');
+  const source: 'shared' | 'personal' = existing
+    ? existing.source ?? (existing.accountMode?.startsWith('shared') ? 'shared' : 'personal')
+    : 'shared';
+  const [splitMode, setSplitMode] = useState<SplitMode>(
+    existing?.splitMode === 'shares' || existing?.splitPercentages
+      ? 'shares'
+      : existing?.splitMode === 'equal' || existing?.accountMode?.endsWith('_split') ? 'equal' : 'none',
+  );
+  const [splitMembers, setSplitMembers] = useState<string[]>(
+    existing?.splitMembers ?? family?.members.map((member) => member.id) ?? [],
+  );
+  const [splitInputs, setSplitInputs] = useState<Record<string, string>>(() =>
+    Object.fromEntries(Object.entries(existing?.splitShares ?? existing?.splitPercentages ?? {}).map(([id, value]) =>
+      [id, String(existing?.splitShares ? value / 100 : value)])));
   const [submitted, setSubmitted] = useState(false);
 
-  // An adult may name any adult as the payer (docs/FEATURES.md §7); a child's own spending stays the child's
-  const adults = family?.members.filter((m) => m.role !== 'child') ?? [];
-  const payerIsAdult = adults.some((m) => m.id === initialPayer);
-  const editableMode = isParent && !existing?.paymentId && (!existing || payerIsAdult);
-  const choosePayer = isParent && adults.length > 1 && (!existing || payerIsAdult);
-  const othersRecord = existing && existing.authorId !== user?.id;
-  // A purchase that has not happened yet belongs in the plan, not in expenses; payments are an adult's tool
+  const participants = family?.members ?? [];
+  const payerIsActive = participants.some((m) => m.id === initialPayer);
+  const editableMode = !existing?.paymentId && (!existing || payerIsActive);
+  const choosePayer = editableMode && source === 'shared' && participants.length > 1;
+  const shares = splitSharesFromInputs(participants, splitInputs);
+  const splitError = submitted && splitMode === 'equal' && splitMembers.length === 0
+    ? 'Выберите хотя бы одного участника'
+    : submitted && splitMode === 'shares' && !shares
+      ? 'Доли всех участников должны быть больше нуля и в сумме дать 100%'
+      : null;
+  // A purchase that has not happened yet belongs in the plan, not in expenses.
   const futureMonth = viewedMonth > toMonthKey();
   const futureDate = !!date && daysFromToday(date) > 0;
-  const offerPlan = !expenseId && isParent && (futureMonth || futureDate);
+  const offerPlan = !expenseId && (futureMonth || futureDate);
 
   const titleError = submitted && !title.trim() ? 'Укажите, что купили' : save.errorField === 'title' ? save.error : null;
   const amountError = submitted ? validateAmount(amount) : null;
   const categoryError = submitted && !category ? 'Выберите категорию' : null;
   const dateError = submitted && !date ? 'Укажите дату' : null;
-  const fieldErrorShown = !!(titleError || amountError || categoryError || dateError);
+  const fieldErrorShown = !!(titleError || amountError || categoryError || dateError || splitError);
   const generalError = save.error && !save.errorField ? save.error : null;
 
   const onSubmit = async (e: FormEvent) => {
     e.preventDefault();
     setSubmitted(true);
     const value = parseAmount(amount);
-    if (!title.trim() || validateAmount(amount) || !category || !date || value === null) return;
+    if (!title.trim() || validateAmount(amount) || !category || !date || value === null || splitError
+      || (splitMode === 'equal' && splitMembers.length === 0) || (splitMode === 'shares' && !shares)) return;
 
     const payer = choosePayer && paidBy && paidBy !== initialPayer ? paidBy : undefined;
-    const res = await save.run({ id: expenseId, title, amount: value, category, date, paidBy: payer, accountMode: editableMode ? accountMode : undefined }, requestId);
+    const res = await save.run({
+      id: expenseId,
+      title,
+      amount: value,
+      category,
+      date,
+      paidBy: payer,
+      splitMode: editableMode ? splitMode : undefined,
+      splitMembers: editableMode && splitMode === 'equal'
+        ? splitMembers
+        : editableMode && splitMode === 'shares' ? participants.map((member) => member.id) : editableMode ? null : undefined,
+      splitShares: editableMode && splitMode === 'shares' ? shares : editableMode ? null : undefined,
+    }, requestId);
     if (!res.ok) return;
 
     const savedMonth = date.slice(0, 7);
@@ -87,7 +117,7 @@ export function ExpenseFormModal({ expenseId, prefill }: ExpenseFormModalProps) 
         label: 'Показать',
         onClick: () => {
           setMonthKey(savedMonth);
-          setTab('operations');
+          setTab('analytics');
         },
       });
     } else {
@@ -105,18 +135,11 @@ export function ExpenseFormModal({ expenseId, prefill }: ExpenseFormModalProps) 
 
   return (
     <Modal
-      title={expenseId ? 'Изменить расход' : 'Новый расход'}
-      description={
-        othersRecord
-          ? `Запись внёс(ла) ${resolveAuthorName(family, existing.authorId, existing.authorName)}. Изменения увидят все участники семьи.`
-          : user
-            ? `Автор — ${user.name}. Запись увидят все участники семьи.`
-            : undefined
-      }
+      title={expenseId ? 'Изменить покупку' : 'Добавить покупку'}
       onClose={closeModal}
       footer={
         <Button type="submit" form="expense-form" fullWidth size="lg" loading={save.pending}>
-          {expenseId ? 'Сохранить изменения' : 'Добавить расход'}
+          {expenseId ? 'Сохранить изменения' : 'Добавить покупку'}
         </Button>
       }
     >
@@ -142,15 +165,23 @@ export function ExpenseFormModal({ expenseId, prefill }: ExpenseFormModalProps) 
           <CategoryPicker value={category} onChange={setCategory} />
           {categoryError && <FieldError>{categoryError}</FieldError>}
         </div>
+        {source === 'personal' && existing && (
+          <p className="rounded-control bg-surface-muted p-3 text-sm text-ink-2">
+            Оплачено с личной карты: {participants.find((member) => member.id === (existing.paidBy ?? existing.authorId))?.name ?? 'участник'}
+          </p>
+        )}
+        {source === 'shared' && <p className="text-sm text-ink-2">Оплата с общего счёта</p>}
         {editableMode && (
-          <AccountModeField<AccountMode> value={accountMode} onChange={setAccountMode}
-            options={['shared_split', 'shared_common', 'personal_split', 'outside']} />
+          <SplitField members={participants} mode={splitMode} onModeChange={setSplitMode}
+            selectedMembers={splitMembers} onSelectedMembersChange={setSplitMembers}
+            shares={splitInputs} onSharesChange={setSplitInputs}
+            error={splitError ?? (save.errorField === 'splitShares' || save.errorField === 'splitMembers' ? save.error : null)} />
         )}
         {choosePayer && (
           <fieldset>
-            <legend className="block text-sm font-medium text-ink-2 mb-1.5">Кто платил</legend>
+            <legend className="block text-sm font-medium text-ink-2 mb-1.5">Кто покупал</legend>
             <div className="flex flex-wrap gap-x-5 gap-y-3">
-              {adults.map((m) => (
+              {participants.map((m) => (
                 <RadioButton
                   key={m.id}
                   name="expense-payer"
@@ -185,7 +216,7 @@ export function ExpenseFormModal({ expenseId, prefill }: ExpenseFormModalProps) 
         {offerPlan && (
           <div className="flex flex-col sm:flex-row sm:items-center gap-2.5 rounded-xl bg-accent-soft p-3.5">
             <p className="flex-1 text-sm text-ink">
-              Покупка ещё не совершена? Запланируйте её — сумма будет зарезервирована, а расходом станет после оплаты.
+              Покупка ещё не совершена? Запланируйте её — сумма появится в запланированных платежах, а расходом станет после оплаты.
             </p>
             <Button
               size="sm"

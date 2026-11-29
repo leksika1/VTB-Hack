@@ -18,11 +18,12 @@ from .helpers import (
 def test_create_payment(api):
     anna = create_family(api)
     p = add_payment(anna, 38000, "housing", " Аренда ", f"{MONTH}-01")
-    assert set(p) == {"id", "familyId", "title", "amount", "category", "dueDate", "status", "expenseId",
-                      "authorId", "createdAt", "recurring", "seriesId", "accountMode"}
+    assert {"id", "familyId", "title", "amount", "category", "dueDate", "status", "expenseId",
+            "authorId", "createdAt", "recurring", "seriesId", "accountMode",
+            "amountMode", "recurrence", "splitMode", "paymentMethod"}.issubset(p)
     assert (p["title"], p["amount"], p["dueDate"], p["status"], p["expenseId"], p["authorId"]) == (
         "Аренда", 38000, f"{MONTH}-01", "upcoming", None, anna.id)
-    assert p["accountMode"] is None
+    assert p["accountMode"] == "shared_common"
 
 
 def test_payment_validation(api):
@@ -181,3 +182,62 @@ def test_expense_and_payment_totals_together(api):
     add_payment(anna, 3000, "housing")
     s = summary(anna)
     assert (s["spent"], s["reserved"], s["leftByPlan"], s["freeByPlan"]) == (2000, 3000, 8000, 5000)
+
+
+def test_three_payment_methods_legacy_and_personal_transfer(api, new_client):
+    anna = create_family(api)
+    boris = join(new_client(), anna)
+    details = {
+        "recipient": "Репетитор", "method": "sbp_phone", "phone": "+7 900 000-00-00",
+        "purpose": "Занятия Нины, декабрь",
+    }
+    online = anna.post("/api/payments", {
+        "title": "Онлайн", "amount": 100, "category": "other", "dueDate": TODAY,
+        "paymentMethod": "online", "paymentDetails": details,
+    })
+    assert online.status_code == 201, online.text
+    assert online.json()["paymentMethod"] == "online"
+
+    transfer = anna.post("/api/payments", {
+        "title": "Репетитор по английскому", "amount": 4000, "category": "kids", "dueDate": TODAY,
+        "paymentMethod": "transfer", "paymentDetails": details, "splitMode": "equal",
+        "splitMembers": [anna.id, boris.id],
+    })
+    assert transfer.status_code == 201, transfer.text
+    transfer_id = transfer.json()["id"]
+    assert_error(anna.post(f"/api/payments/{transfer_id}/pay"), 409, "conflict")
+
+    recorded = anna.post(f"/api/payments/{transfer_id}/paid", {"paid": True})
+    assert recorded.status_code == 200, recorded.text
+    expense = recorded.json()["expense"]
+    assert (expense["source"], expense["accountMode"], expense["paidBy"]) == (
+        "personal", "personal_split", anna.id,
+    )
+    account = anna.get(f"/api/account/summary?month={MONTH}").json()
+    values = {row["memberId"]: row for row in account["members"]}
+    assert values[anna.id]["paidPersonally"] == 4000
+    assert (values[anna.id]["due"], values[boris.id]["due"]) == (0, 2000)
+
+    autopay = anna.post("/api/payments", {
+        "title": "Связь", "amount": 500, "category": "other", "dueDate": TODAY,
+        "paymentMethod": "autopay", "autopayType": "by_date", "providerCategory": "mobile",
+        "providerName": "Оператор", "providerIdentifier": "+7 900 000-00-01",
+    })
+    assert autopay.status_code == 201, autopay.text
+    assert autopay.json()["paymentMethod"] == "autopay"
+
+    legacy = anna.post("/api/payments", {
+        "title": "Старый клиент", "amount": 50, "category": "other", "dueDate": TODAY,
+        "paymentMethod": "manual", "paymentDetails": details,
+    })
+    assert legacy.status_code == 201, legacy.text
+    assert legacy.json()["paymentMethod"] == "online"
+
+
+def test_transfer_requires_full_details(api):
+    anna = create_family(api)
+    body = {
+        "title": "Перевод", "amount": 100, "category": "other", "dueDate": TODAY,
+        "paymentMethod": "transfer",
+    }
+    assert_error(anna.post("/api/payments", body), 422, field="paymentDetails")

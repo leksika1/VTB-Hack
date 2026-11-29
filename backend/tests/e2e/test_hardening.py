@@ -22,7 +22,7 @@ def test_request_body_size_limit(api):
     assert anna.get("/api/expenses").json() == []
 
 
-def test_body_without_length_is_rejected(api):
+def test_small_body_without_length_is_buffered_and_processed(api):
     anna = create_family(api)
 
     def chunks():
@@ -31,10 +31,20 @@ def test_body_without_length_is_rejected(api):
 
     r = api.post("/api/expenses", content=chunks(),
                  headers={**auth(anna.token), "Content-Type": "application/json"})
-    # Через nginx тело приходит уже с длиной (nginx буферизует запрос) — тогда запрос проходит
-    assert r.status_code in (411, 201)
-    if r.status_code == 411:
-        assert_error(r, 411, "length_required")
+    assert r.status_code == 201
+
+
+def test_streamed_body_cannot_bypass_size_limit(api):
+    anna = create_family(api)
+
+    def chunks():
+        for _ in range(70):
+            yield b"x" * 1024
+
+    r = api.post("/api/expenses", content=chunks(),
+                 headers={**auth(anna.token), "Content-Type": "application/json"})
+    assert_error(r, 413, "payload_too_large")
+    assert r.headers["x-content-type-options"] == "nosniff"
 
 
 def test_read_rate_limit_per_member(new_client):
@@ -85,7 +95,7 @@ def test_rotate_invite_code(api, new_client):
     finally:
         stream.close()
     assert_error(new_client().get(f"/api/invites/{old}"), 404)
-    assert_error(new_client().post(f"/api/invites/{old}/join", json={"userName": "Чужой"}), 404)
+    assert_error(new_client().post(f"/api/invites/{old}/join", json={"userName": "Чужой", "pdConsent": True}), 404)
     assert new_client().get(f"/api/invites/{new}").json()["membersCount"] == 2
     assert boris.get("/api/state").status_code == 200  # участники остаются
 
@@ -106,7 +116,7 @@ def test_records_per_family_are_capped(api, needs_db):
 
 def test_anonymous_idempotency_key_is_bound_to_client_ip(new_client):
     """Чужой ключ с другого адреса не выдаёт сессию в чужой семье — создаётся новая семья."""
-    body = {"familyName": "Ключевые", "userName": "Анна"}
+    body = {"familyName": "Ключевые", "userName": "Анна", "pdConsent": True}
     k = "k" * 32
     first = new_client().post("/api/families", json=body, headers={"Idempotency-Key": k}).json()
     attacker = new_client().post("/api/families", json=body, headers={"Idempotency-Key": k}).json()

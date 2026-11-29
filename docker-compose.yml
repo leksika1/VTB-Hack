@@ -27,19 +27,28 @@ services:
     expose:
       - "8000"
     environment:
+      APP_ENV: ${APP_ENV:-development}
       DATABASE_URL: postgresql+asyncpg://family:${POSTGRES_PASSWORD:?Задайте POSTGRES_PASSWORD}@db:5432/family
       REDIS_URL: redis://:${REDIS_PASSWORD:?Задайте REDIS_PASSWORD}@redis:6379/0
       CORS_ORIGINS: ${CORS_ORIGINS:-http://localhost:5173}
       TIMEZONE: Europe/Moscow
       # Необязательные: значения по умолчанию — как в app/config.py (docs/OPERATIONS.md)
       ENABLE_DOCS: ${ENABLE_DOCS:-true}
+      SESSION_COOKIE_SECURE: ${SESSION_COOKIE_SECURE:-true}
+      SESSION_TTL_DAYS: ${SESSION_TTL_DAYS:-90}
+      SESSION_MAX_AGE_DAYS: ${SESSION_MAX_AGE_DAYS:-30}
       LOG_LEVEL: ${LOG_LEVEL:-INFO}
       RATE_LIMIT_ENABLED: ${RATE_LIMIT_ENABLED:-true}
       RATE_LIMIT_INVITE: ${RATE_LIMIT_INVITE:-120}
       RATE_LIMIT_SIGNUP: ${RATE_LIMIT_SIGNUP:-60}
       RATE_LIMIT_WRITE: ${RATE_LIMIT_WRITE:-120}
       RATE_LIMIT_READ: ${RATE_LIMIT_READ:-600}
-      DEMO_TTL_HOURS: ${DEMO_TTL_HOURS:-24}
+      DATA_ENCRYPTION_KEY: ${DATA_ENCRYPTION_KEY:-}
+      DATA_ENCRYPTION_OLD_KEYS: ${DATA_ENCRYPTION_OLD_KEYS:-}
+      AUDIT_TTL_DAYS: ${AUDIT_TTL_DAYS:-365}
+      PD_OPERATOR_NAME: ${PD_OPERATOR_NAME:-}
+      PD_OPERATOR_CONTACT: ${PD_OPERATOR_CONTACT:-}
+      METRICS_TOKEN: ${METRICS_TOKEN:-}
       SEED_SHOWCASE: ${SEED_SHOWCASE:-false}
       SHOWCASE_INVITE_CODE: ${SHOWCASE_INVITE_CODE:-}
       OIDC_ENABLED: ${OIDC_ENABLED:-false}
@@ -62,6 +71,8 @@ services:
         condition: service_healthy
       redis:
         condition: service_healthy
+    # Число копий backend: каждая — 1 CPU; миграции между копиями идут по очереди (advisory lock)
+    scale: ${BACKEND_REPLICAS:-1}
     healthcheck:
       test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://localhost:8000/health')"]
       interval: 15s

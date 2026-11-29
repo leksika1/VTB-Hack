@@ -53,7 +53,7 @@ export function Button({
         width: fullWidth ? '100%' : undefined,
         ...style,
       }}
-      className={variant === 'inverse' ? `button-on-blue ${className}` : className}
+      className={`app-button app-button-${size} app-button-${variant} ${variant === 'inverse' ? 'button-on-blue ' : ''}${className}`}
       {...rest}
     >
       {children}
@@ -83,7 +83,7 @@ export function IconButton({
       aria-label={label}
       title={label}
       disabled={disabled}
-      className={`shrink-0 ${className}`}
+      className={`app-icon-button shrink-0 ${className}`}
       {...rest}
     >
       {children}

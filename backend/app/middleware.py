@@ -14,7 +14,7 @@ import time
 import uuid
 from contextvars import ContextVar
 
-from . import realtime
+from . import metrics, realtime
 
 request_id_var: ContextVar[str] = ContextVar("request_id", default="-")
 access_log = logging.getLogger("app.access")
@@ -103,12 +103,20 @@ class RequestContextMiddleware:
                         "client": scope["client"][0] if scope.get("client") else None,
                     }},
                 )
+            route_object = scope.get("route")
+            route = getattr(route_object, "path", None) or "__unmatched__"
+            await metrics.observe_request(
+                scope["method"], route, status, time.perf_counter() - started
+            )
             request_id_var.reset(token)
 
 
 class BodySizeLimitMiddleware:
-    """Тело запроса — только с Content-Length и не больше max_bytes. Браузеры, httpx и nginx
-    всегда передают длину; chunked-тело неизвестного размера отклоняется до чтения."""
+    """Тело запроса не больше max_bytes независимо от HTTP-версии и Content-Length.
+
+    При известной длине запрос отсекается до чтения. HTTP/2 и chunked могут не содержать длину —
+    тогда буферизуем тело только до лимита и повторно отдаём его приложению.
+    """
 
     def __init__(self, app, max_bytes: int, overrides: dict[str, int] | None = None):
         self.app = app
@@ -121,12 +129,39 @@ class BodySizeLimitMiddleware:
             return await self.app(scope, receive, send)
         headers = dict(scope["headers"])
         length = headers.get(b"content-length")
+        limit = self.overrides.get(scope["path"], self.max_bytes)
         if length is not None:
-            limit = self.overrides.get(scope["path"], self.max_bytes)
             if not length.isdigit() or int(length) > limit:
                 return await _reject(send, 413, "payload_too_large", "Слишком большой запрос")
-        elif b"chunked" in headers.get(b"transfer-encoding", b"").lower():
-            return await _reject(send, 411, "length_required", "Нужен заголовок Content-Length")
+        if scope["method"] in _WRITE_METHODS:
+            # Считаем реальные ASGI chunks даже при заявленном Content-Length: защита не должна
+            # зависеть от честности заголовка или конкретного HTTP/proxy transport.
+            messages = []
+            total = 0
+            while True:
+                message = await receive()
+                messages.append(message)
+                if message["type"] == "http.disconnect":
+                    return
+                if message["type"] != "http.request":
+                    continue
+                total += len(message.get("body", b""))
+                if total > limit:
+                    return await _reject(send, 413, "payload_too_large", "Слишком большой запрос")
+                if not message.get("more_body", False):
+                    break
+
+            index = 0
+
+            async def replay_receive():
+                nonlocal index
+                if index < len(messages):
+                    message = messages[index]
+                    index += 1
+                    return message
+                return {"type": "http.request", "body": b"", "more_body": False}
+
+            return await self.app(scope, replay_receive, send)
         await self.app(scope, receive, send)
 
 

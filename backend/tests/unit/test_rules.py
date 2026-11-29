@@ -6,7 +6,8 @@ import pytest
 from app.domain.budget import category_status, check_purchase, compute_month_summary
 from app.errors import ValidationFailed
 from app.models import Budget, Expense, Payment
-from app.validation import amount_to_kop, month_bounds, normalize_invite_code, shift_month
+from app.validation import (amount_to_kop, check_month_key, clean_name, month_bounds,
+                            normalize_invite_code, parse_date, shift_month)
 
 
 def expense(amount_kop, category="food", day=1, created=0):
@@ -76,3 +77,29 @@ def test_month_helpers():
     assert shift_month("2026-12", 1) == "2027-01"
     assert month_bounds("2026-12") == (date(2026, 12, 1), date(2027, 1, 1))
     assert normalize_invite_code(" ab3d9z ") == "AB3D9Z"
+
+
+@pytest.mark.parametrize("value", ["0000-01", "1999-12", "2101-01", "9999-12"])
+def test_month_rejects_distant_years(value):
+    with pytest.raises(ValidationFailed):
+        check_month_key(value)
+
+
+@pytest.mark.parametrize("value", ["1999-12-31", "2101-01-01", "9999-12-31"])
+def test_date_rejects_distant_years(value):
+    with pytest.raises(ValidationFailed):
+        parse_date(value)
+
+
+def test_names_normalize_unicode_and_reject_controls():
+    assert clean_name(" И\u0306ван ", "name", "empty") == "Йван"
+    for value in ("Иван\nПетров", "Иван\u202eПетров", "Иван\u200bПетров"):
+        with pytest.raises(ValidationFailed):
+            clean_name(value, "name", "empty")
+
+
+def test_money_text_uses_russian_separators():
+    from app.validation import money_text
+
+    assert money_text(125_000) == "1 250,00 ₽"
+    assert money_text(5) == "0,05 ₽"

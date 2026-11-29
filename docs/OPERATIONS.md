@@ -21,6 +21,8 @@
 
 Два Compose-сервиса в проекте Dokploy (в каждом окружении: prod — ветка `main`, dev — `dev`):
 
+[Dev-стенд «Общего плана»](https://dev.vtb.leksika1.ru/) обновляется при выкладке из ветки `dev`.
+
 | Сервис | Compose Path | Что поднимает | Domains |
 |---|---|---|---|
 | **Backend** | `./backend/docker-compose.yml` | backend + PostgreSQL + Redis | не нужен |
@@ -38,9 +40,14 @@
 
 ```
 # Обязательные
+APP_ENV=production
 POSTGRES_PASSWORD=<openssl rand -hex 32>   # только латиница и цифры
 REDIS_PASSWORD=<openssl rand -hex 32>      # только латиница и цифры
 BACKEND_ALIAS=family-backend-prod          # в dev: family-backend-dev
+DATA_ENCRYPTION_KEY=<openssl rand -base64 32>
+SESSION_COOKIE_SECURE=true
+PD_OPERATOR_NAME=<наименование оператора>
+PD_OPERATOR_CONTACT=<публичный контакт оператора>
 
 # Демо-сервер: тестовый вход через ВТБ ID и постоянная тестовая семья (TEST_DATA.md)
 OIDC_ENABLED=true
@@ -53,7 +60,9 @@ SHOWCASE_INVITE_CODE=<6 латинских букв/цифр>   # необяза
 ```
 
 В контуре банка вместо `OIDC_MOCK=true` — `OIDC_ISSUER`, `OIDC_CLIENT_ID`, `OIDC_CLIENT_SECRET`, которые выдаёт банк;
-`SEED_SHOWCASE` не задают. `CORS_ORIGINS` нужен, только если фронтенд ходит в API с другого домена.
+`SEED_SHOWCASE` не задают. До установки реальных адаптеров `BANK_PAYMENT_BACKEND` и
+`BANK_STATEMENT_BACKEND` остаются `demo`; любое другое значение намеренно останавливает сервис.
+`CORS_ORIGINS` нужен, только если фронтенд ходит в API с другого домена.
 
 **Frontend → Environment**
 
@@ -62,7 +71,7 @@ BACKEND_ALIAS=family-backend-prod          # то же, что у Backend это
 ```
 
 Остальные переменные из таблиц ниже необязательны. Задавать в Dokploy можно те, что перечислены в `environment`
-compose-файла сервиса (лимиты, почта, ВТБ ID, витрина, `ENABLE_DOCS`, `LOG_LEVEL`, `DEMO_TTL_HOURS`; у фронтенда —
+compose-файла сервиса (лимиты, почта, ВТБ ID, витрина, `ENABLE_DOCS`, `LOG_LEVEL`; у фронтенда —
 лимиты nginx): только они доходят до контейнера. Для остальных добавьте строку в `environment` обоих compose-файлов.
 
 `BACKEND_ALIAS` должен быть разным у prod и dev: оба окружения на одном сервере делят `dokploy-network`, и с одинаковым
@@ -85,19 +94,21 @@ Environment как выше, Deploy Backend, затем Frontend. Старые �
 
 | Переменная | По умолчанию | Назначение |
 |---|---|---|
+| `APP_ENV` | `development` | `production` включает отказ при небезопасной конфигурации |
 | `DATABASE_URL` | PostgreSQL из `docker-compose.dev.yml` | `postgresql+asyncpg://user:pass@host:5432/db`. В compose собирается из `POSTGRES_PASSWORD` |
 | `REDIS_URL` | Redis из `docker-compose.dev.yml` | `redis://:pass@host:6379/0`. В compose собирается из `REDIS_PASSWORD` |
 | `CORS_ORIGINS` | `http://localhost:5173` | Домены фронтенда через запятую. Не нужен, если фронтенд ходит через свой nginx на тот же домен |
 | `TIMEZONE` | `Europe/Moscow` | Пояс для «сегодня» и «текущего месяца» |
 | `FORWARDED_ALLOW_IPS` | частные сети (`10/8, 172.16/12, 192.168/16, 127.0.0.1`) | Чьему `X-Forwarded-For` верить. Не ставьте `*` — клиент обойдёт лимиты, подставив чужой IP |
 | `SESSION_TTL_DAYS` | `90` | Сессия закрывается после стольких дней без запросов |
-| `DEMO_TTL_HOURS` | `24` | Срок жизни демо-семей |
+| `SESSION_MAX_AGE_DAYS` | `30` | Абсолютный срок сессии независимо от активности |
+| `SESSION_COOKIE_SECURE` | `true` | Флаг Secure у `cp_session`; `false` допустим только для HTTP dev/e2e |
 | `IDEMPOTENCY_TTL_HOURS` | `24` | Сколько хранить ответы для `Idempotency-Key` |
 | `MAINTENANCE_INTERVAL_SECONDS` | `3600` | Период фоновой очистки; `0` — выключить |
 | `RATE_LIMIT_ENABLED` | `true` | Включить лимиты запросов |
 | `RATE_LIMIT_WINDOW_SECONDS` | `60` | Окно лимитов |
 | `RATE_LIMIT_INVITE` | `120` | Запросов к приглашениям с IP за окно |
-| `RATE_LIMIT_SIGNUP` | `60` | Созданий семьи/демо с IP за окно |
+| `RATE_LIMIT_SIGNUP` | `60` | Созданий семьи и попыток входа с IP за окно |
 | `RATE_LIMIT_WRITE` | `120` | Изменений данных на участника за окно |
 | `EVENTS_HEARTBEAT_SECONDS` | `15` | Интервал `: ping` в потоке событий |
 | `RATE_LIMIT_READ` | `600` | Чтений на участника за окно |
@@ -106,7 +117,12 @@ Environment как выше, Deploy Backend, затем Frontend. Старые �
 | `MAX_RECORDS_PER_FAMILY` | `20000` | Расходов и, отдельно, платежей у семьи |
 | `ENABLE_DOCS` | `true` | Swagger и OpenAPI на `/api/docs` |
 | `MAX_IMPORT_BYTES` | `2097152` | Тело `POST /api/imports` (выписка в JSON) |
-| `NOTIFICATION_TTL_DAYS` | `90` | Сколько хранить уведомления |
+| `NOTIFICATION_TTL_DAYS` | `90` | Сколько хранить уведомления и письма в outbox |
+| `AUDIT_TTL_DAYS` | `365` | Сколько хранить семейный журнал действий |
+| `PD_OPERATOR_NAME`, `PD_OPERATOR_CONTACT` | пусто | Публичные сведения `/api/legal`; пустое имя даёт явную заглушку |
+| `DATA_ENCRYPTION_KEY` | тестовый ключ только в dev/test | Base64 от 32 случайных байт, активный ключ AES-256-GCM для записи |
+| `DATA_ENCRYPTION_OLD_KEYS` | пусто | Старые base64-ключи через запятую, только для чтения во время ротации |
+| `METRICS_TOKEN` | пусто | Bearer-токен `/api/metrics`; пусто — endpoint выключен |
 | `EMAIL_BACKEND` | `outbox` | `outbox` — письма только в таблице `email_outbox`; `smtp` — отправлять |
 | `SMTP_HOST`, `SMTP_PORT`, `SMTP_USER`, `SMTP_PASSWORD`, `SMTP_STARTTLS` | —, `587`, —, —, `true` | Почтовый сервер |
 | `SMTP_FROM` | `Общий план <no-reply@example.ru>` | Отправитель |
@@ -117,9 +133,22 @@ Environment как выше, Deploy Backend, затем Frontend. Старые �
 | `OIDC_REDIRECT_URIS` | — | Разрешённые адреса возврата во фронтенд, через запятую (точное совпадение) |
 | `OIDC_SCOPES` | `openid` | Запрашиваемые scope |
 | `OIDC_MOCK` | `false` | Встроенный тестовый провайдер (только демо и тесты!); тогда `OIDC_ISSUER=https://<домен>/api/mock-idp` |
+| `BANK_PAYMENT_BACKEND` | `demo` | Реализация `PaymentGateway`; эта сборка поддерживает только `demo` |
+| `BANK_STATEMENT_BACKEND` | `demo` | Реализация `CardStatementProvider`; эта сборка поддерживает только `demo` |
 | `SEED_SHOWCASE` | `false` | Создать постоянную тестовую семью при старте — [TEST_DATA.md](TEST_DATA.md) |
 | `SHOWCASE_INVITE_CODE` | пусто | Постоянный код приглашения тестовой семьи; пусто — случайный |
 | `LOG_LEVEL` | `INFO` | Уровень журнала |
+
+Полный безопасный шаблон находится в `backend/.env.example`; рабочий `.env` в репозиторий не добавляется.
+На старте backend отклоняет неположительные лимиты, `CORS_ORIGINS=*`, неполную/не-HTTPS OIDC-конфигурацию,
+mock без включённого OIDC, SMTP без хоста и неизвестные банковские адаптеры. `OIDC_MOCK`, `SEED_SHOWCASE`,
+HTTP callback вне localhost, открытая
+документация и локальные демонстрационные пароли сопровождаются заметными записями в журнале.
+Отсутствующий `DATA_ENCRYPTION_KEY` также пишет critical и допускается только для локальной разработки и тестов.
+При `APP_ENV=production` запуск дополнительно блокируют пустой ключ, демонстрационные пароли `family`/`change-me`,
+`SESSION_COOKIE_SECURE=false`, HTTP CORS вне localhost и заданный `METRICS_TOKEN` короче 32 символов.
+`OIDC_MOCK`, `SEED_SHOWCASE` и открытая документация остаются допустимы для показа жюри, но журналируются как
+`critical`. Полный чек-лист ПДн и предварительная модель защиты — [PDN.md](PDN.md).
 
 ### frontend
 
@@ -164,6 +193,51 @@ backend пишет в stdout по строке JSON на событие:
 - Найти всё по запросу пользователя: `X-Request-ID` из ответа → поиск по `request_id`.
 - Ошибки сервера: `"level": "ERROR"` с полем `exc` (трассировка).
 - Тела запросов, токены и суммы в журнал не попадают.
+
+Отдельный бизнес-журнал хранится в `audit_events`, доступен через `GET /api/family/audit` и очищается по
+`AUDIT_TTL_DAYS`. Он записывается сервисами в транзакции операции. Summary может содержать сумму операции,
+но никогда не содержит loginId, платёжные реквизиты, токены или тело запроса.
+
+## Шифрование и ротация ключа
+
+Создайте ключ командой `openssl rand -base64 32` и передайте его как `DATA_ENCRYPTION_KEY`. Не храните ключ
+в репозитории. Для ротации:
+
+1. перенесите текущий ключ в `DATA_ENCRYPTION_OLD_KEYS`;
+2. задайте новый `DATA_ENCRYPTION_KEY` и перезапустите backend;
+3. выполните контролируемую перезапись чувствительных строк или отдельную re-encryption job;
+4. после проверки резервной копии и отсутствия старых ciphertext удалите старый ключ из списка.
+
+Формат ciphertext версионирован. В пилоте `app/encryption.py:FieldCipher` заменяется клиентом KMS/HSM банка.
+
+## Метрики Prometheus
+
+Задайте длинный случайный `METRICS_TOKEN`. Запрос:
+
+```bash
+curl -H "Authorization: Bearer $METRICS_TOKEN" https://<домен>/api/metrics
+```
+
+Метрики: `common_plan_http_requests_total`, `common_plan_http_request_duration_seconds`,
+`common_plan_sse_active`, `common_plan_background_errors_total`. Route label строится по шаблону FastAPI,
+поэтому идентификаторы семей и записей не создают высокую кардинальность. Nginx не проксирует `/api/metrics`
+без заголовка Authorization; точное значение токена проверяет backend.
+
+## Нагрузочный тест
+
+После запуска полного локального стека:
+
+```bash
+cd backend
+python tests/load/load_test.py --base-url http://127.0.0.1:18080 --families 20 --clients 40 --duration 60
+```
+
+Скрипт создаёт отдельные семьи/IP для распределения rate limit и смешивает сводку, аналитику, календарь,
+покупки и оплату. Он печатает RPS, p50/p95/p99 и долю ошибок по операциям. Для длительного теста держите
+`--families` не меньше числа активных клиентов либо временно поднимите `RATE_LIMIT_READ/WRITE` в отдельном
+тестовом окружении.
+
+Результаты прогона: _заполнить после запуска на целевом локальном стеке_.
 
 ## Масштабирование
 

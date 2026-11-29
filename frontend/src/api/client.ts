@@ -6,12 +6,27 @@
 import { budgetKey, useDataStore } from '../store/dataStore';
 import { useFamilyStore } from '../store/familyStore';
 import { useUIStore } from '../store/uiStore';
+import { familyOut } from '../demo/logic';
+import { handleLocalDemo } from '../demo/localApi';
+import { clearDemoState, getDemoState, hasStoredLocalDemo } from '../demo/storage';
+import { LOCAL_DEMO_TOKEN } from '../demo/types';
+import { showNewSplitNotifications } from '../notifications/browserNotifications';
+import { safeHttpUrl } from '../utils/url';
+import { addFamilyCategory, removeFamilyCategory, replaceFamilyCategories } from '../utils/categories';
+import { ApiError, SharedAccountShortageError } from './errors';
 import type {
-  AccountContribution, AccountMode,
-  Allowance,
+  AccountContribution,
+  AccountSummary,
+  AmountMode,
+  Analytics,
+  AuditPage,
   AppNotification,
+  AutopayCatalog,
+  AutopayType,
+  CalendarData,
   Expense,
   ExpenseCategory,
+  ExpenseSource,
   Family,
   Goal,
   InviteLink,
@@ -19,67 +34,130 @@ import type {
   Me,
   MonthlyBudget,
   Payment,
-  PurchaseRequest,
+  PaymentDetails,
+  PaymentMethod,
+  ProviderCategory,
+  RecurrenceEndMode,
+  RecurrenceFrequency,
+  RecurrenceUnit,
   Role,
+  SplitMode,
 } from '../types';
 
-export class ApiError extends Error {
-  readonly field?: string;
-  readonly status?: number;
-  constructor(message: string, field?: string, status?: number) {
-    super(message);
-    this.name = 'ApiError';
-    this.field = field;
-    this.status = status;
-  }
-}
+export { ApiError, SharedAccountShortageError } from './errors';
 
 const NETWORK_ERROR = 'Не удалось связаться с сервером. Проверьте подключение и попробуйте ещё раз.';
 const SESSION_EXPIRED = 'Сессия истекла. Откройте приложение заново.';
+const REQUEST_TIMEOUT = 'Сервер не ответил вовремя. Попробуйте ещё раз.';
+const REQUEST_TIMEOUT_MS = 20_000;
 
 /** Empty — same origin: /api is proxied by vite in dev and by nginx in the container */
 const API_BASE = (import.meta.env.VITE_API_URL ?? '').replace(/\/$/, '');
+const API_ORIGIN = new URL(API_BASE || window.location.origin, window.location.origin).origin;
+const REQUEST_CREDENTIALS: RequestCredentials = API_ORIGIN === window.location.origin ? 'same-origin' : 'include';
+const dataChangeListeners = new Set<() => void>();
+const pendingMutationKeys = new Map<string, string>();
+let sessionEpoch = 0;
+
+/** Рассылает хукам события существующего realtime-соединения и успешных изменений. */
+export function subscribeToDataChanges(listener: () => void): () => void {
+  dataChangeListeners.add(listener);
+  return () => dataChangeListeners.delete(listener);
+}
+
+function notifyDataChanged() {
+  for (const listener of dataChangeListeners) listener();
+}
 
 interface RequestOptions {
-  method?: 'GET' | 'POST' | 'PUT' | 'DELETE';
+  method?: 'GET' | 'POST' | 'PUT' | 'PATCH' | 'DELETE';
   body?: unknown;
   requestId?: string;
   /** Requests made before there is a session (create, join, demo) */
   anonymous?: boolean;
+  /** Только для одноразового переноса старой сессии из localStorage в HttpOnly-cookie. */
+  bearerToken?: string;
 }
 
-async function request<T>(path: string, { method = 'GET', body, requestId, anonymous }: RequestOptions = {}): Promise<T> {
-  if (useUIStore.getState().simulateErrors) throw new ApiError(NETWORK_ERROR);
-
-  const headers: Record<string, string> = {};
-  if (body !== undefined) headers['Content-Type'] = 'application/json';
-  if (requestId) headers['Idempotency-Key'] = requestId;
-  if (!anonymous) {
-    const token = useFamilyStore.getState().token;
-    if (!token) throw new ApiError(SESSION_EXPIRED, undefined, 401);
-    headers.Authorization = `Bearer ${token}`;
+async function request<T>(
+  path: string,
+  { method = 'GET', body, requestId, anonymous, bearerToken }: RequestOptions = {},
+): Promise<T> {
+  const session = useFamilyStore.getState();
+  if (!bearerToken && session.hasSession && session.family?.isDemo) {
+    const data = await handleLocalDemo(method, path, body);
+    if (method !== 'GET') notifyDataChanged();
+    return data as T;
+  }
+  if (!anonymous && !session.hasSession && !bearerToken) throw new ApiError(SESSION_EXPIRED, undefined, 401);
+  const serializedBody = body === undefined ? undefined : JSON.stringify(body);
+  let automaticKeySignature: string | null = null;
+  let idempotencyKey = requestId;
+  if (method !== 'GET' && !idempotencyKey) {
+    automaticKeySignature = `${sessionEpoch}:${method}:${path}:${serializedBody ?? ''}`;
+    idempotencyKey = pendingMutationKeys.get(automaticKeySignature) ?? crypto.randomUUID();
+    pendingMutationKeys.set(automaticKeySignature, idempotencyKey);
   }
 
+  const headers: Record<string, string> = { 'X-Requested-With': 'common-plan' };
+  if (body !== undefined) headers['Content-Type'] = 'application/json';
+  if (idempotencyKey) headers['Idempotency-Key'] = idempotencyKey;
+  if (bearerToken) headers.Authorization = `Bearer ${bearerToken}`;
+
+  const controller = new AbortController();
+  const timeout = window.setTimeout(() => controller.abort(), REQUEST_TIMEOUT_MS);
   let response: Response;
   try {
     response = await fetch(`${API_BASE}/api${path}`, {
       method,
       headers,
-      body: body === undefined ? undefined : JSON.stringify(body),
+      body: serializedBody,
+      credentials: REQUEST_CREDENTIALS,
+      signal: controller.signal,
     });
   } catch {
-    throw new ApiError(NETWORK_ERROR);
+    throw new ApiError(controller.signal.aborted ? REQUEST_TIMEOUT : NETWORK_ERROR);
+  } finally {
+    window.clearTimeout(timeout);
   }
+  if (automaticKeySignature) pendingMutationKeys.delete(automaticKeySignature);
 
-  if (response.status === 204) return undefined as T;
-  const data = await response.json().catch(() => null);
+  if (response.status === 204) {
+    if (method !== 'GET') notifyDataChanged();
+    return undefined as T;
+  }
+  const data: unknown = await response.json().catch(() => null);
   if (!response.ok) {
     if (response.status === 401 && !anonymous) clearSession();
-    const error = data?.error;
-    if (error?.message) throw new ApiError(error.message, error.field ?? undefined, response.status);
-    throw new ApiError(response.status >= 500 ? 'Сервер временно недоступен. Попробуйте ещё раз.' : NETWORK_ERROR);
+    const error = parseErrorBody(data);
+    if (error) throw new ApiError(error.message, error.field, response.status, error.code);
+    throw new ApiError(statusErrorMessage(response.status), undefined, response.status);
   }
+  if (method !== 'GET') notifyDataChanged();
   return data as T;
+}
+
+function parseErrorBody(data: unknown): { message: string; field?: string; code?: string } | null {
+  if (typeof data !== 'object' || data === null || !('error' in data)) return null;
+  const error = data.error;
+  if (typeof error !== 'object' || error === null || !('message' in error) || typeof error.message !== 'string') return null;
+  return {
+    message: error.message,
+    field: 'field' in error && typeof error.field === 'string' ? error.field : undefined,
+    code: 'code' in error && typeof error.code === 'string' ? error.code : undefined,
+  };
+}
+
+function statusErrorMessage(status: number): string {
+  if (status === 401) return SESSION_EXPIRED;
+  if (status === 403) return 'Недостаточно прав для этого действия.';
+  if (status === 404) return 'Запрошенные данные не найдены.';
+  if (status === 409) return 'Данные уже изменились. Обновите страницу и попробуйте ещё раз.';
+  if (status === 413) return 'Файл или запрос слишком большой.';
+  if (status === 422) return 'Проверьте заполненные поля.';
+  if (status === 429) return 'Слишком много запросов. Подождите и попробуйте ещё раз.';
+  if (status >= 500) return 'Сервер временно недоступен. Попробуйте ещё раз.';
+  return 'Не удалось выполнить запрос. Попробуйте ещё раз.';
 }
 
 /* ── Session ── */
@@ -88,73 +166,115 @@ interface SessionResponse {
   token: string;
   currentUserId: string;
   family: Family;
+  loginId?: string | null;
 }
 
 interface StateResponse {
   accountContributions?: AccountContribution[];
   family: Family;
   currentUserId: string;
+  unreadNotifications: number;
   budgets: MonthlyBudget[];
   expenses: Expense[];
   payments: Payment[];
-  allowances?: Allowance[];
-  unreadNotifications?: number;
 }
 
 function clearSession() {
   const { family, savedSession } = useFamilyStore.getState();
-  useDataStore.setState({ budgets: {}, expenses: [], payments: [], allowances: [], purchaseRequests: [], goals: [], unreadNotifications: 0, accountContributions: [] });
+  sessionEpoch += 1;
+  pendingMutationKeys.clear();
+  resetDataState();
   // The demo copy was left or has expired: back to the real account that was open before it
   if (family?.isDemo && savedSession) {
-    useFamilyStore.setState({ ...savedSession, savedSession: null });
+    useFamilyStore.setState({ ...savedSession, hasSession: true, legacyToken: null, savedSession: null });
     refreshData().catch(() => {});
     return;
   }
-  useFamilyStore.setState({ family: null, currentUserId: null, token: null, savedSession: null });
+  useFamilyStore.setState({
+    family: null,
+    currentUserId: null,
+    hasSession: false,
+    legacyToken: null,
+    unreadNotifications: 0,
+    savedSession: null,
+  });
+}
+
+function resetDataState() {
+  useDataStore.setState({ budgets: {}, expenses: [], payments: [], goals: [], accountContributions: [] });
 }
 
 function applyState(state: StateResponse) {
-  useFamilyStore.setState({ family: state.family, currentUserId: state.currentUserId });
+  useFamilyStore.setState({
+    family: state.family,
+    currentUserId: state.currentUserId,
+    unreadNotifications: state.unreadNotifications,
+  });
   useDataStore.setState({
     budgets: Object.fromEntries(state.budgets.map((b) => [budgetKey(b.familyId, b.monthKey), b])),
     expenses: state.expenses,
     payments: state.payments,
-    allowances: state.allowances ?? [],
-    unreadNotifications: state.unreadNotifications ?? 0,
     accountContributions: state.accountContributions ?? [],
   });
 }
 
-/**
- * /state plus what the server keeps in separate lists: purchase requests and goals.
- * Someone still waiting for approval may read only /state, so the lists are skipped for them.
- */
+/** Pending members can read /state only. */
 async function loadState(): Promise<void> {
+  const epoch = sessionEpoch;
   const state = await request<StateResponse>('/state');
-  if (state.family.pending) {
-    applyState(state);
-    useDataStore.setState({ purchaseRequests: [], goals: [] });
-    return;
-  }
-  const [purchaseRequests, goals] = await Promise.all([
-    request<PurchaseRequest[]>('/purchase-requests'),
-    request<Goal[]>('/goals'),
-  ]);
+  if (sessionEpoch !== epoch) return;
+  const goals = state.family.pending ? [] : await request<Goal[]>('/goals');
+  if (sessionEpoch !== epoch) return;
+  await loadCategoryCatalog(!state.family.pending);
+  if (sessionEpoch !== epoch) return;
   applyState(state);
-  useDataStore.setState({ purchaseRequests, goals });
+  useDataStore.setState({ goals });
 }
 
-async function startSession(session: SessionResponse): Promise<Family> {
-  useFamilyStore.setState({ token: session.token, family: session.family, currentUserId: session.currentUserId });
+async function startSession({ family, currentUserId, loginId }: SessionResponse): Promise<Family> {
+  sessionEpoch += 1;
+  pendingMutationKeys.clear();
+  resetDataState();
+  useFamilyStore.setState({
+    hasSession: true,
+    legacyToken: null,
+    family,
+    currentUserId,
+    unreadNotifications: 0,
+  });
   await loadState();
-  return session.family;
+  if (loginId) useUIStore.getState().addToast(`Сохраните личный ID для входа: ${loginId}`, 'info');
+  return family;
 }
 
 /* ── Bootstrap ── */
 
+async function migrateLegacySession(): Promise<void> {
+  const legacyToken = useFamilyStore.getState().legacyToken;
+  if (!legacyToken) return;
+  try {
+    await request<void>('/auth/session/cookie', { method: 'POST', anonymous: true, bearerToken: legacyToken });
+    useFamilyStore.setState({ hasSession: true, legacyToken: null });
+  } catch {
+    const current = useFamilyStore.getState();
+    if (current.family?.isDemo) {
+      useFamilyStore.setState({ legacyToken: null, savedSession: null });
+    } else {
+      clearSession();
+    }
+  }
+}
+
 /** Loads everything of the family. Without a session there is nothing to load — onboarding is shown. */
 export async function loadInitialData(): Promise<void> {
-  if (!useFamilyStore.getState().token) {
+  await migrateLegacySession();
+  const current = useFamilyStore.getState();
+  if (current.family?.isDemo || (!current.hasSession && hasStoredLocalDemo())) {
+    const state = getDemoState();
+    await startSession({ token: LOCAL_DEMO_TOKEN, family: familyOut(state), currentUserId: state.currentUserId });
+    return;
+  }
+  if (!useFamilyStore.getState().hasSession) {
     clearSession();
     return;
   }
@@ -169,29 +289,32 @@ export async function loadInitialData(): Promise<void> {
 
 /** Silent refresh to pick up changes made by other family members */
 export async function refreshData(): Promise<void> {
-  if (!useFamilyStore.getState().token || useUIStore.getState().simulateErrors) return;
+  if (!useFamilyStore.getState().hasSession) return;
   await loadState();
 }
 
 /**
  * Live updates: GET /api/events (Server-Sent Events) says «family data changed», then we reload /state.
- * EventSource cannot send the Authorization header, so the stream is read with fetch.
+ * Поток читается через fetch с session cookie и теми же credentials, что обычные запросы.
  * Reconnects with a growing delay; after every (re)connect the state is reloaded to catch missed events.
  * Returns a function that stops the subscription.
  */
 export function subscribeToChanges(onChange: () => void): () => void {
+  if (useFamilyStore.getState().family?.isDemo) {
+    return subscribeToDataChanges(onChange);
+  }
   let stopped = false;
   let controller: AbortController | null = null;
   let retryDelay = 1000;
 
   const connect = async () => {
     while (!stopped) {
-      const token = useFamilyStore.getState().token;
-      if (!token) return;
+      if (!useFamilyStore.getState().hasSession) return;
       controller = new AbortController();
       try {
         const response = await fetch(`${API_BASE}/api/events`, {
-          headers: { Authorization: `Bearer ${token}` },
+          headers: { 'X-Requested-With': 'common-plan' },
+          credentials: REQUEST_CREDENTIALS,
           signal: controller.signal,
         });
         if (response.status === 401) {
@@ -209,7 +332,10 @@ export function subscribeToChanges(onChange: () => void): () => void {
           const messages = buffer.split('\n\n');
           buffer = messages.pop() ?? '';
           // «ready» after a reconnect and «changed» both mean: reload the state
-          if (messages.some((m) => /^event: (changed|ready)$/m.test(m))) onChange();
+          if (messages.some((m) => /^event: (changed|ready)$/m.test(m))) {
+            notifyDataChanged();
+            onChange();
+          }
         }
       } catch {
         if (stopped) return;
@@ -228,11 +354,11 @@ export function subscribeToChanges(onChange: () => void): () => void {
 
 /* ── Family ── */
 
-export async function createFamily(familyName: string, userName: string, requestId: string): Promise<Family> {
+export async function createFamily(familyName: string, userName: string, pdConsent: boolean, requestId: string): Promise<Family> {
   const session = await withLinkToken((oidcLinkToken) =>
     request<SessionResponse>('/families', {
       method: 'POST',
-      body: { familyName, userName, oidcLinkToken },
+      body: { familyName, userName, pdConsent, oidcLinkToken },
       requestId,
       anonymous: true,
     })
@@ -240,7 +366,14 @@ export async function createFamily(familyName: string, userName: string, request
   return startSession(session);
 }
 
-/** What the invited person sees before joining: family name, members, with which role and whether an adult approves */
+export async function loginById(loginId: string): Promise<Family> {
+  const session = await request<SessionResponse>('/auth/login', {
+    method: 'POST', body: { loginId: loginId.trim().toUpperCase() }, anonymous: true,
+  });
+  return startSession(session);
+}
+
+/** What the invited person sees before joining: family name, members and owner-approval requirement. */
 export async function getInvitePreview(code: string): Promise<InvitePreview> {
   const normalized = normalizeInviteCode(code);
   return request<InvitePreview>(`/invites/${normalized}`, { anonymous: true });
@@ -248,20 +381,20 @@ export async function getInvitePreview(code: string): Promise<InvitePreview> {
 
 function normalizeInviteCode(code: string): string {
   const normalized = code.trim().toUpperCase();
-  // 6 characters: family or child code; 16: invite link (joins without approval)
+  // 6 characters: family code; 16: invite link. Both require owner approval.
   if (!/^[A-Z0-9]{6}([A-Z0-9]{10})?$/.test(normalized)) {
     throw new ApiError('Код — 6 латинских букв и цифр, код из ссылки — 16', 'code');
   }
   return normalized;
 }
 
-/** Join by a family code, child code or invite link. By code the member waits for approval (family.pending). */
-export async function joinFamily(code: string, userName: string, requestId: string): Promise<Family> {
+/** Join by a family code or invite link. The new member always waits for owner approval. */
+export async function joinFamily(code: string, userName: string, pdConsent: boolean, requestId: string): Promise<Family> {
   const normalized = normalizeInviteCode(code);
   const session = await withLinkToken((oidcLinkToken) =>
     request<SessionResponse>(`/invites/${normalized}/join`, {
       method: 'POST',
-      body: { userName, oidcLinkToken },
+      body: { userName, pdConsent, oidcLinkToken },
       requestId,
       anonymous: true,
     })
@@ -269,27 +402,20 @@ export async function joinFamily(code: string, userName: string, requestId: stri
   return startSession(session);
 }
 
-/**
- * A personal copy of the demo family on the server — a sandbox: nobody can join it, VTB ID and e-mail are not
- * attached to it. The real account that was open is kept aside and comes back when the demo is left.
- */
+/** Локальная демо-семья: данные остаются в этом браузере, реальная сессия откладывается до выхода. */
 export async function startDemo(): Promise<Family> {
-  const session = await request<SessionResponse>('/demo', { method: 'POST', anonymous: true });
-  const { token, family, currentUserId } = useFamilyStore.getState();
-  if (token && family && !family.isDemo) useFamilyStore.setState({ savedSession: { token, family, currentUserId } });
-  return startSession(session);
+  const { hasSession, family, currentUserId, unreadNotifications } = useFamilyStore.getState();
+  if (hasSession && family && !family.isDemo) {
+    useFamilyStore.setState({ savedSession: { family, currentUserId, unreadNotifications } });
+  }
+  const state = getDemoState();
+  return startSession({ token: LOCAL_DEMO_TOKEN, family: familyOut(state), currentUserId: state.currentUserId });
 }
 
-/** Close the demo copy: the server ends its sessions (real families are untouched), the real account returns */
+/** Закрыть локальное демо, стереть его данные и вернуть реальную сессию, если она была. */
 export async function exitDemo(): Promise<void> {
-  const demoToken = useFamilyStore.getState().token;
-  try {
-    await request<void>('/family/leave', { method: 'POST' });
-  } catch {
-    /* the copy may be gone already — leave it anyway */
-  }
-  // A 401 above has already switched back to the real account
-  if (useFamilyStore.getState().token === demoToken) clearSession();
+  clearDemoState();
+  clearSession();
 }
 
 export async function leaveFamily(): Promise<void> {
@@ -298,10 +424,23 @@ export async function leaveFamily(): Promise<void> {
   clearSession();
 }
 
+/** End the session on this device without removing the participant from the family. */
+export async function signOut(): Promise<void> {
+  if (useFamilyStore.getState().family?.isDemo) return exitDemo();
+  try {
+    await request<void>('/auth/logout', { method: 'POST' });
+  } catch {
+    // Logout on this device must still work while the server is unavailable.
+  } finally {
+    clearSession();
+  }
+}
+
 /** Demo only: act as another member of the demo family */
 export async function switchDemoUser(userId: string): Promise<void> {
   const session = await request<SessionResponse>('/family/switch-user', { method: 'POST', body: { userId } });
   await startSession(session);
+  scheduleSplitNotificationCheck();
 }
 
 /** Re-read the family: used while waiting for approval */
@@ -309,9 +448,9 @@ export async function reloadState(): Promise<void> {
   await loadState();
 }
 
-/* ── Members and invites (adults) ── */
+/* ── Members and invites ── */
 
-/** Invite link: whoever opens it joins at once, without approval. The code is shown only now */
+/** Invite link: whoever opens it creates a request for the owner. The code is shown only now. */
 export async function createInviteLink(role: Role): Promise<InviteLink> {
   return request<InviteLink>('/family/invite-links', { method: 'POST', body: { role } });
 }
@@ -319,6 +458,13 @@ export async function createInviteLink(role: Role): Promise<InviteLink> {
 export async function approveMember(memberId: string): Promise<void> {
   const family = await request<Family>(`/family/members/${memberId}/approve`, { method: 'POST' });
   useFamilyStore.setState({ family });
+}
+
+export async function rejectMember(memberId: string): Promise<void> {
+  await request<void>(`/family/members/${memberId}/reject`, { method: 'POST' });
+  useFamilyStore.setState((s) => s.family ? {
+    family: { ...s.family, pendingMembers: s.family.pendingMembers?.filter((m) => m.id !== memberId) },
+  } : s);
 }
 
 /** Decline a join request (or remove a member) */
@@ -342,6 +488,16 @@ export async function removeMember(memberId: string): Promise<void> {
 export interface OidcConfig {
   enabled: boolean;
   providerName: string;
+}
+
+export interface LegalInfo {
+  operatorName: string;
+  operatorContact: string;
+  policyVersion: string;
+}
+
+export function getLegalInfo(): Promise<LegalInfo> {
+  return request<LegalInfo>('/legal', { anonymous: true });
 }
 
 type OidcCallbackResponse =
@@ -380,6 +536,8 @@ export async function startOidc(intent: 'login' | 'link', inviteCode?: string | 
     body: { intent, redirectUri: `${window.location.origin}${OIDC_CALLBACK_PATH}` },
     anonymous: intent === 'login',
   });
+  const target = safeHttpUrl(authorizationUrl, window.location.href);
+  if (!target) throw new ApiError('Сервер вернул небезопасный адрес входа. Обратитесь в поддержку.');
   try {
     if (inviteCode) sessionStorage.setItem(RETURN_INVITE_KEY, inviteCode);
     else sessionStorage.removeItem(RETURN_INVITE_KEY);
@@ -387,7 +545,7 @@ export async function startOidc(intent: 'login' | 'link', inviteCode?: string | 
   } catch {
     /* storage is unavailable — the invite will have to be opened again */
   }
-  window.location.assign(authorizationUrl);
+  window.location.assign(target);
 }
 
 /** Invite code that was open before going to the bank (read once) */
@@ -507,6 +665,31 @@ export async function getMe(): Promise<Me> {
   return request<Me>('/me');
 }
 
+export async function downloadMyData(): Promise<void> {
+  const data = await request<Record<string, unknown>>('/me/export');
+  const blob = new Blob([JSON.stringify(data, null, 2)], { type: 'application/json;charset=utf-8' });
+  const url = URL.createObjectURL(blob);
+  const anchor = document.createElement('a');
+  anchor.href = url;
+  anchor.download = `common-plan-data-${new Date().toISOString().slice(0, 10)}.json`;
+  document.body.appendChild(anchor);
+  anchor.click();
+  anchor.remove();
+  window.setTimeout(() => URL.revokeObjectURL(url), 0);
+}
+
+export async function deleteMyData(): Promise<void> {
+  await request<void>('/me', { method: 'DELETE' });
+  if (useFamilyStore.getState().family?.isDemo) clearDemoState();
+  clearSession();
+}
+
+export async function getFamilyAudit(cursor?: string | null): Promise<AuditPage> {
+  const query = new URLSearchParams({ limit: '20' });
+  if (cursor) query.set('cursor', cursor);
+  return request<AuditPage>(`/family/audit?${query}`);
+}
+
 export async function unlinkOidc(): Promise<void> {
   await request<void>('/me/oidc', { method: 'DELETE' });
 }
@@ -529,14 +712,40 @@ export async function saveBudget(input: BudgetInput, requestId: string): Promise
   return budget;
 }
 
+/* ── Рассчитанные сервером данные v2 ── */
+
+export function getAccountSummary(month: string): Promise<AccountSummary> {
+  return request<AccountSummary>(`/account/summary?${new URLSearchParams({ month })}`);
+}
+
+export function getAnalytics(month: string, months = 6): Promise<Analytics> {
+  return request<Analytics>(`/analytics?${new URLSearchParams({ month, months: String(months) })}`);
+}
+
+export function getCalendar(month: string): Promise<CalendarData> {
+  return request<CalendarData>(`/calendar?${new URLSearchParams({ month })}`);
+}
+
+export function getAutopayCatalog(): Promise<AutopayCatalog> {
+  return request<AutopayCatalog>('/payments/autopay-catalog');
+}
+
+export function getPaymentDetails(id: string): Promise<Payment> {
+  return request<Payment>(`/payments/${encodeURIComponent(id)}`);
+}
+
 export interface PurchaseImport {
   id: string;
   rows: { id: string; date: string | null; amount: number | null; description: string;
-    duplicate: boolean; error: string | null }[];
+    suggestedCategory: ExpenseCategory; duplicate: boolean; error: string | null; expenseId: string | null }[];
 }
 
 export function previewPersonalPurchases(filename: string, content: string): Promise<PurchaseImport> {
   return request('/imports', { method: 'POST', body: { filename, content } });
+}
+
+export function previewCardPurchases(month: string, requestId: string): Promise<PurchaseImport> {
+  return request('/imports/card', { method: 'POST', body: { month }, requestId });
 }
 
 export function discardPersonalPurchases(id: string): Promise<void> {
@@ -571,26 +780,28 @@ export async function contributeToAccount(amount: number, requestId: string): Pr
 /* ── Expenses ── */
 
 export interface ExpenseInput {
-  accountMode?: AccountMode;
   id?: string;
   title: string;
   amount: number;
   category: ExpenseCategory;
   date: string;
+  source?: ExpenseSource;
+  splitMode?: SplitMode;
+  splitMembers?: string[] | null;
+  splitShares?: Record<string, number> | null;
   /** Who paid; omitted — the author (new) or unchanged (edit) */
   paidBy?: string;
 }
 
 export async function saveExpense(input: ExpenseInput, requestId: string): Promise<Expense> {
-  const body = { title: input.title, amount: input.amount, category: input.category, date: input.date, paidBy: input.paidBy, accountMode: input.accountMode };
-  if (input.id) {
-    const updated = await request<Expense>(`/expenses/${input.id}`, { method: 'PUT', body, requestId });
-    useDataStore.setState((s) => ({ expenses: s.expenses.map((e) => (e.id === updated.id ? updated : e)) }));
-    return updated;
+  const { id, ...body } = input;
+  const expense = await request<Expense>(id ? `/expenses/${id}` : '/expenses', {
+    method: id ? 'PUT' : 'POST', body, requestId,
+  });
+  if (useFamilyStore.getState().family?.id === expense.familyId) {
+    useDataStore.setState((state) => ({ expenses: [expense, ...state.expenses.filter((item) => item.id !== expense.id)] }));
   }
-  const created = await request<Expense>('/expenses', { method: 'POST', body, requestId });
-  useDataStore.setState((s) => ({ expenses: [created, ...s.expenses.filter((e) => e.id !== created.id)] }));
-  return created;
+  return expense;
 }
 
 export async function deleteExpense(id: string): Promise<void> {
@@ -610,29 +821,44 @@ export async function deleteExpense(id: string): Promise<void> {
 /* ── Mandatory payments ── */
 
 export interface PaymentInput {
-  accountMode?: Exclude<AccountMode, 'personal_split'>;
   id?: string;
   title: string;
   amount: number;
   category: ExpenseCategory;
   dueDate: string;
-  /** true — monthly series, false — stop the series */
-  recurring: boolean;
+  amountMode: AmountMode;
+  recurrence: RecurrenceFrequency;
+  interval?: number;
+  intervalUnit?: RecurrenceUnit | null;
+  endMode?: RecurrenceEndMode;
+  endDate?: string | null;
+  occurrences?: number | null;
+  splitMode: SplitMode;
+  splitMembers?: string[] | null;
+  splitShares?: Record<string, number> | null;
+  /** Для старых платежей без реквизитов не передаётся; выбранный v2-способ всегда приходит со своими полями. */
+  paymentMethod?: PaymentMethod;
+  autopayType?: AutopayType | null;
+  providerCategory?: ProviderCategory | null;
+  providerName?: string | null;
+  providerIdentifier?: string | null;
+  limitAmount?: number | null;
+  paymentDetails?: PaymentDetails | null;
 }
 
 export async function savePayment(input: PaymentInput, requestId: string): Promise<Payment> {
-  const body = { title: input.title, amount: input.amount, category: input.category, dueDate: input.dueDate, recurring: input.recurring, accountMode: input.accountMode };
-  const wasRecurring = input.id ? useDataStore.getState().payments.find((p) => p.id === input.id)?.recurring : false;
+  const { id, ...body } = input;
+  const wasRecurring = id ? useDataStore.getState().payments.find((p) => p.id === id)?.recurring : false;
   let saved: Payment;
-  if (input.id) {
-    saved = await request<Payment>(`/payments/${input.id}`, { method: 'PUT', body, requestId });
+  if (id) {
+    saved = await request<Payment>(`/payments/${id}`, { method: 'PUT', body, requestId });
     useDataStore.setState((s) => ({ payments: s.payments.map((p) => (p.id === saved.id ? saved : p)) }));
   } else {
     saved = await request<Payment>('/payments', { method: 'POST', body, requestId });
     useDataStore.setState((s) => ({ payments: [...s.payments.filter((p) => p.id !== saved.id), saved] }));
   }
   // Starting or stopping a series changes other months on the server (it creates next month's payment)
-  if (Boolean(wasRecurring) !== input.recurring) await refreshData().catch(() => {});
+  if (Boolean(wasRecurring) !== (input.recurrence !== 'once')) await refreshData().catch(() => {});
   return saved;
 }
 
@@ -645,16 +871,53 @@ export async function deletePayment(id: string): Promise<void> {
  * Paid → the payment stops being a reserve and becomes an actual expense (counted once).
  * Unpaid → the linked expense is removed and the amount is reserved again.
  */
-export async function setPaymentPaid(id: string, paid: boolean): Promise<Expense | null> {
-  const linkedBefore = useDataStore.getState().payments.find((p) => p.id === id)?.expenseId;
+export async function setPaymentPaid(id: string, paid: boolean, fromSharedAccount = false): Promise<Expense | null> {
   const result = await request<{ payment: Payment; expense: Expense | null }>(`/payments/${id}/paid`, {
     method: 'POST',
-    body: { paid },
+    body: { paid, recordToday: paid, fromSharedAccount },
   });
+  return applyPaymentResult(id, paid, result);
+}
+
+/** Оплатить с общего счёта; при нехватке ошибка содержит числовую сумму дефицита. */
+export async function payPayment(id: string): Promise<Expense | null> {
+  try {
+    const result = await request<{ payment: Payment; expense: Expense | null }>(`/payments/${id}/pay`, {
+      method: 'POST',
+    });
+    return applyPaymentResult(id, true, result);
+  } catch (error) {
+    if (error instanceof ApiError && error.status === 409) {
+      const match = error.message.match(/не хватает\s+([\d\s]+(?:[,.]\d+)?)\s*₽/i);
+      const shortage = match ? Number(match[1].replace(/\s/g, '').replace(',', '.')) : Number.NaN;
+      if (Number.isFinite(shortage)) throw new SharedAccountShortageError(shortage);
+    }
+    throw error;
+  }
+}
+
+/** Эмуляция выставленного поставщиком счёта. */
+export async function issuePaymentInvoice(id: string, amount: number): Promise<Payment> {
+  const payment = await request<Payment>(`/payments/${id}/invoice`, {
+    method: 'POST', body: { amount },
+  });
+  useDataStore.setState((s) => ({ payments: s.payments.map((item) => (item.id === payment.id ? payment : item)) }));
+  if (payment.status === 'paid') await refreshData().catch(() => {});
+  return payment;
+}
+
+function applyPaymentResult(
+  id: string,
+  paid: boolean,
+  result: { payment: Payment; expense: Expense | null },
+): Expense | null {
+  if (useFamilyStore.getState().family?.id !== result.payment.familyId) return result.expense;
   useDataStore.setState((s) => {
     let expenses = s.expenses;
-    if (!paid && linkedBefore) expenses = expenses.filter((e) => e.id !== linkedBefore);
-    if (result.expense) expenses = [result.expense, ...expenses.filter((e) => e.id !== result.expense!.id)];
+    if (!paid) expenses = expenses.filter((item) => item.paymentId !== id);
+    if (result.expense && !expenses.some((item) => item.id === result.expense?.id)) {
+      expenses = [result.expense, ...expenses];
+    }
     return { expenses, payments: s.payments.map((p) => (p.id === id ? result.payment : p)) };
   });
   return result.expense;
@@ -668,63 +931,6 @@ export async function copyPaymentsFromPreviousMonth(monthKey: string): Promise<n
   });
   useDataStore.setState((s) => ({ payments: [...s.payments, ...result.payments] }));
   return result.added;
-}
-
-/* ── Pocket money (docs/FEATURES.md §2, adults) ── */
-
-export async function saveAllowance(memberId: string, amount: number, period: 'week' | 'month', requestId: string): Promise<Allowance> {
-  const saved = await request<Allowance>(`/family/members/${memberId}/allowance`, {
-    method: 'PUT',
-    body: { amount, period },
-    requestId,
-  });
-  useDataStore.setState((s) => ({ allowances: [...s.allowances.filter((a) => a.memberId !== memberId), saved] }));
-  return saved;
-}
-
-export async function deleteAllowance(memberId: string): Promise<void> {
-  await request<void>(`/family/members/${memberId}/allowance`, { method: 'DELETE' });
-  useDataStore.setState((s) => ({ allowances: s.allowances.filter((a) => a.memberId !== memberId) }));
-}
-
-/* ── Purchase requests (§3) ── */
-
-export interface PurchaseRequestInput {
-  title: string;
-  amount: number;
-  category: ExpenseCategory;
-  comment?: string;
-}
-
-function putRequest(updated: PurchaseRequest) {
-  useDataStore.setState((s) => ({
-    purchaseRequests: s.purchaseRequests.some((r) => r.id === updated.id)
-      ? s.purchaseRequests.map((r) => (r.id === updated.id ? updated : r))
-      : [updated, ...s.purchaseRequests],
-  }));
-}
-
-export async function createPurchaseRequest(input: PurchaseRequestInput, requestId: string): Promise<PurchaseRequest> {
-  const created = await request<PurchaseRequest>('/purchase-requests', { method: 'POST', body: input, requestId });
-  putRequest(created);
-  return created;
-}
-
-/** Approve creates the expense on the server (author — who asked, paid — who approved), so the state is reloaded */
-export async function decidePurchaseRequest(id: string, decision: 'approve' | 'reject', comment?: string): Promise<PurchaseRequest> {
-  const updated = await request<PurchaseRequest>(`/purchase-requests/${id}/${decision}`, {
-    method: 'POST',
-    body: { comment: comment || null },
-  });
-  putRequest(updated);
-  if (decision === 'approve') await refreshData().catch(() => {});
-  return updated;
-}
-
-export async function cancelPurchaseRequest(id: string): Promise<PurchaseRequest> {
-  const updated = await request<PurchaseRequest>(`/purchase-requests/${id}/cancel`, { method: 'POST' });
-  putRequest(updated);
-  return updated;
 }
 
 /* ── Savings goals (§4) ── */
@@ -763,26 +969,138 @@ export async function deleteGoal(id: string): Promise<void> {
   useDataStore.setState((s) => ({ goals: s.goals.filter((g) => g.id !== id) }));
 }
 
-/** A child contributes from pocket money, so the allowance changes too — the state is reloaded */
+/** A contribution also tops up the shared account. */
 export async function contributeToGoal(id: string, amount: number, requestId: string): Promise<Goal> {
-  const { goal } = await request<{ goal: Goal }>(`/goals/${id}/contributions`, { method: 'POST', body: { amount }, requestId });
+  const { goal, accountContribution } = await request<{ goal: Goal; accountContribution?: AccountContribution | null }>(
+    `/goals/${id}/contributions`, { method: 'POST', body: { amount }, requestId },
+  );
+  if (useFamilyStore.getState().family?.id !== goal.familyId) return goal;
   putGoal(goal);
-  await refreshData().catch(() => {});
+  if (accountContribution) {
+    useDataStore.setState((s) => ({
+      accountContributions: [accountContribution, ...s.accountContributions.filter((item) => item.id !== accountContribution.id)],
+    }));
+  } else {
+    await refreshData().catch(() => {});
+  }
   return goal;
 }
 
 /* ── Notifications (§9) ── */
 
 export async function listNotifications(): Promise<AppNotification[]> {
-  return request<AppNotification[]>('/notifications');
+  const items = await request<AppNotification[]>('/notifications');
+  return items.filter((item) => item.kind !== 'request_created' && item.kind !== 'request_decided');
 }
 
 export async function markNotificationsRead(): Promise<void> {
   await request<void>('/notifications/read-all', { method: 'POST' });
-  useDataStore.setState({ unreadNotifications: 0, accountContributions: [] });
+  useFamilyStore.setState({ unreadNotifications: 0 });
 }
 
 export function errorMessage(error: unknown): string {
   if (error instanceof ApiError) return error.message;
   return 'Что-то пошло не так. Попробуйте ещё раз.';
+}
+
+/* ── Поток D: автопополнение и настройки уведомлений ── */
+
+export function getAutoTopups(): Promise<import('../types').AutoTopupRule[]> {
+  return request('/account/auto-topups');
+}
+
+export function createAutoTopup(input: import('../types').AutoTopupInput): Promise<import('../types').AutoTopupRule> {
+  return request('/account/auto-topups', { method: 'POST', body: input });
+}
+
+export function updateAutoTopup(
+  id: string,
+  input: Partial<import('../types').AutoTopupInput>,
+): Promise<import('../types').AutoTopupRule> {
+  return request(`/account/auto-topups/${encodeURIComponent(id)}`, { method: 'PATCH', body: input });
+}
+
+export function deleteAutoTopup(id: string): Promise<void> {
+  return request(`/account/auto-topups/${encodeURIComponent(id)}`, { method: 'DELETE' });
+}
+
+export function getPreferences(): Promise<import('../types').UserPreferences> {
+  return request('/me/preferences');
+}
+
+export function updatePreferences(
+  input: Partial<import('../types').UserPreferences>,
+): Promise<import('../types').UserPreferences> {
+  return request('/me/preferences', { method: 'PATCH', body: input });
+}
+
+let splitNotificationCheck: Promise<void> | null = null;
+
+function scheduleSplitNotificationCheck(): void {
+  if (!useFamilyStore.getState().hasSession || splitNotificationCheck) return;
+  splitNotificationCheck = listNotifications().then(showNewSplitNotifications).catch(() => {
+    // Уведомление дополняет синхронизацию данных и не должно ломать основной сценарий.
+  }).finally(() => {
+    splitNotificationCheck = null;
+  });
+}
+
+subscribeToDataChanges(scheduleSplitNotificationCheck);
+
+/* ── Поток C: семейные категории ── */
+
+async function loadCategoryCatalog(enabled: boolean): Promise<void> {
+  const definitions = enabled ? await request<import('../types').FamilyCategory[]>('/categories') : [];
+  replaceFamilyCategories(definitions);
+}
+
+export function listFamilyCategories(): Promise<import('../types').FamilyCategory[]> {
+  return request('/categories');
+}
+
+export async function createFamilyCategory(name: string): Promise<import('../types').FamilyCategory> {
+  const definition = await request<import('../types').FamilyCategory>('/categories', {
+    method: 'POST',
+    body: { name },
+  });
+  addFamilyCategory(definition);
+  return definition;
+}
+
+export async function renameFamilyCategory(id: string, name: string): Promise<import('../types').FamilyCategory> {
+  const definition = await request<import('../types').FamilyCategory>(`/categories/${encodeURIComponent(id)}`, {
+    method: 'PATCH',
+    body: { name },
+  });
+  addFamilyCategory(definition);
+  return definition;
+}
+
+export async function deleteFamilyCategory(key: import('../types').ExpenseCategory): Promise<void> {
+  const id = key.startsWith('custom:') ? key.slice('custom:'.length) : key;
+  await request<void>(`/categories/${encodeURIComponent(id)}`, { method: 'DELETE' });
+  removeFamilyCategory(key);
+  await refreshData().catch(() => {});
+}
+
+/** Скрыть предложение из черновика импорта; сервер запоминает выбор для следующих черновиков. */
+export function dismissPersonalPurchase(importId: string, lineId: string): Promise<PurchaseImport> {
+  return request(`/imports/${encodeURIComponent(importId)}/lines/${encodeURIComponent(lineId)}/dismiss`, {
+    method: 'POST',
+  });
+}
+
+/* === Поток A: подробности целей === */
+export interface GoalContribution {
+  id: string;
+  goalId: string;
+  memberId: string | null;
+  amount: number;
+  date: string;
+  createdAt: number;
+}
+
+/** История взносов в цель доступна одинаково для серверной и локальной демо-сессии. */
+export async function listGoalContributions(goalId: string): Promise<GoalContribution[]> {
+  return request<GoalContribution[]>(`/goals/${goalId}/contributions`);
 }

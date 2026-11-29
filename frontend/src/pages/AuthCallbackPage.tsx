@@ -4,6 +4,7 @@ import { BrandMark } from '../components/layout/AppShell';
 import { Button } from '../components/ui/Button';
 import { Spinner } from '@admiral-ds/react-ui';
 import { ServiceErrorOutline } from '@admiral-ds/icons';
+import { WelcomeStory } from '../components/layout/WelcomeStory';
 
 /** cancelled — the person declined at the bank; nothing to explain, the app returns to where it was */
 export type OidcOutcome = 'session' | 'unlinked' | 'linked' | 'failed' | 'cancelled';
@@ -83,31 +84,30 @@ export function AuthCallbackPage({ onDone }: { onDone: (outcome: OidcOutcome) =>
   if (cancelled) return null;
 
   return (
-    <main className="min-h-dvh flex items-center justify-center px-4">
-      <div className="w-full max-w-sm text-center">
-        <div className="flex justify-center mb-6">
-          <BrandMark size={44} />
-        </div>
-        {error ? (
-          <div role="alert">
-            <div className="w-12 h-12 mx-auto rounded-full bg-danger-soft text-danger flex items-center justify-center mb-3" aria-hidden>
-              <ServiceErrorOutline width={24} height={24} />
+    <div className="welcome">
+      <header className="welcome-brand"><BrandMark size={36} /><span>Общий план</span></header>
+      <main className="welcome-layout">
+        <WelcomeStory />
+        <section className="welcome-panel text-center">
+          {error ? (
+            <div role="alert">
+              <div className="mx-auto mb-3 flex h-12 w-12 items-center justify-center rounded-[12px] bg-danger-soft text-danger" aria-hidden>
+                <ServiceErrorOutline width={24} height={24} />
+              </div>
+              <h1 className="text-xl font-semibold text-ink">Не удалось войти через банк</h1>
+              <p className="mt-2 text-ink-2">{error}</p>
+              <Button className="mt-5" fullWidth size="lg" onClick={() => onDone('failed')}>
+                Вернуться в приложение
+              </Button>
             </div>
-            <h1 className="text-xl font-semibold text-ink">Не удалось войти через банк</h1>
-            <p className="text-ink-2 mt-2">{error}</p>
-            <Button className="mt-5" onClick={() => onDone('failed')}>
-              Вернуться в приложение
-            </Button>
-          </div>
-        ) : (
-          <div aria-busy="true">
-            <div className="flex justify-center">
-              <Spinner dimension="m" />
+          ) : (
+            <div aria-busy="true">
+              <div className="flex justify-center"><Spinner dimension="m" /></div>
+              <p className="mt-3 text-ink-2">{restarting ? 'Ссылка входа устарела — открываем банк заново…' : 'Завершаем вход через банк…'}</p>
             </div>
-            <p className="text-ink-2 mt-3">{restarting ? 'Ссылка входа устарела — открываем банк заново…' : 'Завершаем вход через банк…'}</p>
-          </div>
-        )}
-      </div>
-    </main>
+          )}
+        </section>
+      </main>
+    </div>
   );
 }

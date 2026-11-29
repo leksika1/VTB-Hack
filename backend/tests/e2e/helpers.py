@@ -60,46 +60,43 @@ def _member(client: httpx.Client, body: dict) -> Member:
 
 
 def create_family(client: httpx.Client, family: str = "Ивановы", user: str = "Анна") -> Member:
-    r = client.post("/api/families", json={"familyName": family, "userName": user})
+    r = client.post("/api/families", json={"familyName": family, "userName": user, "pdConsent": True})
     assert r.status_code == 201, r.text
     return _member(client, r.json())
 
 
 def join(client: httpx.Client, code: "Member | str", user: str = "Борис") -> Member:
-    """Вход по коду. Передан взрослый — входим по коду его семьи, и он сразу подтверждает вход;
+    """Вход по коду. Передан владелец — входим по коду его семьи, и он сразу подтверждает вход;
     передан код — участник остаётся ждать подтверждения (docs/FEATURES.md §1)."""
     approver = code if isinstance(code, Member) else None
-    r = client.post(f"/api/invites/{approver.invite_code if approver else code}/join", json={"userName": user})
+    r = client.post(f"/api/invites/{approver.invite_code if approver else code}/join",
+                    json={"userName": user, "pdConsent": True})
     assert r.status_code == 201, r.text
     member = _member(client, r.json())
     return approve(approver, member) if approver else member
 
 
-def approve(parent: Member, member: Member) -> Member:
-    r = parent.post(f"/api/family/members/{member.id}/approve")
+def approve(owner: Member, member: Member) -> Member:
+    r = owner.post(f"/api/family/members/{member.id}/approve")
     assert r.status_code == 200, r.text
     member.invite_code = member.get("/api/family").json()["inviteCode"]  # до подтверждения код не виден
     return member
 
 
 def until_limited(send, limit: int) -> list[httpx.Response]:
-    """Отправлять запросы, пока не придёт 429. Раньше лимита 429 быть не должно; после — сразу или почти сразу:
-    если пачка пришлась на стык минут, скользящее окно учитывает прошлую минуту с весом чуть меньше 1
-    и пропускает несколько лишних запросов. Возвращает ответы до лимита; последний ответ — 429."""
-    responses = [send(i) for i in range(limit)]
-    assert all(r.status_code != 429 for r in responses), [r.status_code for r in responses]
-    for i in range(limit, limit + limit // 4 + 5):
+    """Отправлять запросы, пока не придёт 429. Окно скользящее и общее для адреса клиента, поэтому на стыке
+    минут оно учитывает прошлую минуту с весом меньше 1: 429 может прийти на несколько запросов раньше лимита
+    (если в прошлой минуте с этого адреса уже были запросы) или позже. Допуск — четверть лимита в обе стороны.
+    Возвращает ответы до первого 429 включительно; последний ответ — 429."""
+    early = limit - limit // 4
+    responses = []
+    for i in range(limit + limit // 4 + 5):
         r = send(i)
         responses.append(r)
         if r.status_code == 429:
+            assert i >= early, [x.status_code for x in responses]
             return responses
     raise AssertionError(f"нет 429 после {len(responses)} запросов при лимите {limit}")
-
-
-def start_demo(client: httpx.Client) -> Member:
-    r = client.post("/api/demo")
-    assert r.status_code == 201, r.text
-    return _member(client, r.json())
 
 
 def set_budget(m: Member, total: float = 100000, plans: dict | None = None, month: str = MONTH) -> dict:
@@ -151,6 +148,7 @@ class EventStream:
 
     def __init__(self, client: httpx.Client, token: str):
         self.events: queue.Queue = queue.Queue()
+        self._closed = threading.Event()
         self._cm = client.stream("GET", "/api/events", headers=auth(token), timeout=httpx.Timeout(15, read=None))
         self.response = self._cm.__enter__()
         self._thread = threading.Thread(target=self._read, daemon=True)
@@ -167,6 +165,8 @@ class EventStream:
                     name = None
         except Exception:
             pass
+        finally:
+            self._closed.set()
 
     def next(self, timeout: float = 5) -> str | None:
         try:
@@ -174,25 +174,15 @@ class EventStream:
         except queue.Empty:
             return None
 
+    def wait_closed(self, timeout: float = 5) -> bool:
+        return self._closed.wait(timeout)
+
     def close(self) -> None:
         self.response.close()
         try:
             self._cm.__exit__(None, None, None)
         except Exception:
             pass
-
-
-def add_child(parent: Member, client: httpx.Client, name: str = "Соня") -> Member:
-    """Ребёнок входит по детскому коду семьи, взрослый подтверждает."""
-    r = parent.post("/api/family/child-invites")
-    assert r.status_code == 200, r.text
-    return approve(parent, join(client, r.json()["code"], name))
-
-
-def set_allowance(parent: Member, child: Member, amount: float = 1000, period: str = "week") -> dict:
-    r = parent.put(f"/api/family/members/{child.id}/allowance", {"amount": amount, "period": period})
-    assert r.status_code == 200, r.text
-    return r.json()
 
 
 def receipt_qr(amount: str = "1250.50", fp: str = "3826443159", when: str = "20261021T1530") -> str:

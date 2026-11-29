@@ -34,6 +34,10 @@ export function Field({
       aria-describedby={error || hint ? detailId : rest['aria-describedby']}
       aria-invalid={error ? true : undefined}
       dimension={emphasis ? 'xl' : 'm'}
+      containerPropsConfig={(props) => ({
+        ...props,
+        style: { ...props.style, height: emphasis ? '56px' : '48px' },
+      })}
       status={error ? 'error' : undefined}
       disabled={disabled}
       required={required}

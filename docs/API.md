@@ -1,446 +1,165 @@
-# API
-
-Базовый путь — `/api`. Интерактивная документация на работающем сервере: `/api/docs` (Swagger)
-и `/api/redoc`; машиночитаемая схема — `/api/openapi.json`.
-Каждый эндпоинт покрыт e2e-тестами в `backend/tests/e2e/` (имена тестов указаны в разделах).
-
-## Общие правила
-
-### Формат
-
-- JSON в UTF-8, поля в `camelCase`.
-- Деньги — число в рублях, не больше двух знаков после запятой: `1250.5`. Максимум — 100 000 000 ₽.
-- Даты — `YYYY-MM-DD`, месяц — `YYYY-MM`, время создания/изменения — миллисекунды Unix (`1761085000000`).
-- Категории: `food` (продукты), `housing` (жильё), `transport` (транспорт), `kids` (дети), `other` (другое).
-
-### Аутентификация
-
-Создание семьи, вход по приглашению и демо возвращают `token`. Дальше он передаётся в каждом запросе:
-
-```
-Authorization: Bearer <token>
-```
-
-Токен привязан к участнику и устройству. Он перестаёт работать, если участник вышел из семьи
-или устройство не делало запросов 90 дней (`SESSION_TTL_DAYS`). Тогда ответ — `401`, и клиент
-возвращает пользователя на экран входа.
-
-Публичные эндпоинты (без токена): `POST /families`, `GET /invites/{code}`, `POST /invites/{code}/join`,
-`POST /demo`, `GET /health`, `GET /ready`.
-
-### Идемпотентность
-
-Эндпоинты с пометкой **идемпотентный** принимают заголовок `Idempotency-Key` (16–100 символов, случайный;
-фронтенд генерирует `crypto.randomUUID()` на каждую открытую форму).
-
-| Ситуация | Ответ |
-|---|---|
-| Первый запрос с ключом | Обычная обработка; при успехе ответ запоминается на 24 часа |
-| Повтор с тем же ключом и тем же телом | Тот же ответ, без повторного действия |
-| Тот же ключ, другое тело | `409 conflict` |
-| Первый запрос завершился ошибкой (422, 403…) | Ключ не расходуется — исправленные данные можно отправить с ним же |
-
-Ключи принадлежат участнику: одинаковые ключи разных участников не пересекаются. У анонимных запросов
-(создание семьи, вход по коду) ключ привязан к IP клиента.
-Для `POST /families` и `POST /invites/{code}/join` повтор возвращает ту же семью и того же участника,
-но **новый** токен — токены в открытом виде нигде не хранятся.
-
-Удаления и `POST /payments/{id}/paid` идемпотентны сами по себе: повтор ничего не меняет.
-
-### Ошибки
-
-Тело ошибки всегда одинаковое; `message` готово для показа пользователю, `field` — поле формы
-(или `null`):
-
-```json
-{"error": {"code": "validation_error", "message": "Сумма должна быть больше нуля", "field": "amount"}}
-```
-
-| HTTP | `code` | Когда |
-|---|---|---|
-| 401 | `unauthorized` | Нет токена, токен неверный или сессия закрыта |
-| 403 | `forbidden` | Действие запрещено: чужой расход, переключение участника не в демо |
-| 403 | `demo_restricted` | В демо-семье: привязка ВТБ ID, почта, приглашения |
-| 404 | `not_found` | Объекта нет или он принадлежит другой семье |
-| 404 | `http_error` | Нет такого пути |
-| 405 | `http_error` | Метод не поддерживается |
-| 409 | `conflict` | Повтор ключа идемпотентности с другим телом; лимит участников или записей; одновременное изменение |
-| 411 | `length_required` | Тело без `Content-Length` (chunked) |
-| 413 | `payload_too_large` | Тело больше 64 КБ |
-| 422 | `validation_error` | Неверные данные; `field` указывает поле |
-| 429 | `rate_limited` | Превышен лимит запросов или потоков событий |
-| 500 | `internal_error` | Ошибка сервера (подробности — в журнале по `X-Request-ID`) |
-| 503 | `overloaded` | Сервер перегружен (нет свободных соединений с БД); заголовок `Retry-After` |
-
-### Лимиты запросов
-
-| Группа | Эндпоинты | Лимит (по умолчанию) | Ключ |
-|---|---|---|---|
-| invite | `GET /invites/{code}`, `POST /invites/{code}/join` | 120 в минуту | IP |
-| signup | `POST /families`, `POST /demo` | 60 в минуту | IP |
-| write | все POST/PUT/DELETE с токеном | 120 в минуту | участник |
-| read | все GET с токеном, включая подключение к `/events` | 600 в минуту | участник |
-| streams | одновременно открытых `GET /events` | 5 | участник |
-
-Окно скользящее. Перед backend nginx дополнительно ограничивает 50 запросов/с (всплеск 200) и 300 соединений
-с одного IP — см. [SECURITY.md](SECURITY.md). Объём данных: до 10 участников в семье, до 20 000 расходов
-и 20 000 платежей.
-
-### Служебные заголовки
-
-- `X-Request-ID` — в каждом ответе. Можно передать свой (8–64 символа `A-Za-z0-9._-`), иначе сервер создаст.
-  По нему запрос ищется в журнале.
-- Изменяющий запрос (POST/PUT/DELETE с ответом < 400, кроме проверки покупки и смены участника демо)
-  рассылает участникам семьи событие `changed` — см. [`GET /events`](#get-apievents).
-
-### Роли и что изменилось в существующих ответах
-
-С ролями ([FEATURES.md §1](FEATURES.md#1-роли-в-семье)) часть эндпоинтов доступна только взрослым: бюджет,
-платежи, сводка, проверка покупки, смена кода приглашения — ребёнок получает `403`
-«Это доступно только взрослым участникам семьи». Новые поля в уже существующих ответах:
-
-| Где | Поле | Смысл |
-|---|---|---|
-| участник в `family.members` | `role` | `parent` или `child` |
-| `family` | `inviteCode` | `null` для ребёнка (по коду семьи входят взрослые) |
-| `GET /invites/{code}` | `role` | с какой ролью войдёт приглашённый |
-| расход | `paidBy`, `requestId` | кто платил; из какого одобренного запроса создан |
-| платёж | `recurring`, `seriesId` | повторяющийся ли, к какой серии относится |
-| `GET /state` | `allowances`, `unreadNotifications` | карманные деньги; непрочитанные уведомления |
-| сводка месяца | `savedThisMonth` | взносы в цели за месяц (в формулы не входят) |
-
-### Эндпоинты второй очереди
-
-Правила, тела запросов и ответов — в [FEATURES.md](FEATURES.md).
-
-| Группа | Эндпоинты | Раздел |
-|---|---|---|
-| Участники | `POST /family/child-invites`, `POST /family/child-invite-code`, `POST /family/members/{id}/approve`, `GET/POST /family/invite-links`, `DELETE /family/invite-links/{id}`, `PUT/DELETE /family/members/{id}` | [§1](FEATURES.md#1-роли-в-семье) |
-| Карманные деньги | `GET /allowances`, `PUT/DELETE /family/members/{id}/allowance` | [§2](FEATURES.md#2-карманные-деньги) |
-| Запросы на покупку | `GET/POST /purchase-requests`, `POST /purchase-requests/{id}/approve\|reject\|cancel` | [§3](FEATURES.md#3-запросы-на-покупку) |
-| Цели | `GET/POST /goals`, `PUT/DELETE /goals/{id}`, `POST /goals/{id}/archive`, `GET/POST /goals/{id}/contributions`, `DELETE /goals/{id}/contributions/{cid}` | [§4](FEATURES.md#4-цели-копилки) |
-| Прогноз | `GET /months/{month}/forecast` | [§5](FEATURES.md#5-прогноз-на-конец-месяца) |
-| Повторяющиеся платежи | поле `recurring` в `POST/PUT /payments` | [§6](FEATURES.md#6-повторяющиеся-платежи) |
-| Кто кому должен | `GET /months/{month}/settlement`, `POST /months/{month}/settlements`, `DELETE /months/{month}/settlements/{id}` | [§7](FEATURES.md#7-кто-кому-должен) |
-| Чек | `POST /receipts/parse`, поле `receipt` в `POST /expenses` | [§8](FEATURES.md#8-qr-код-чека) |
-| Уведомления и профиль | `GET /notifications`, `POST /notifications/{id}/read`, `POST /notifications/read-all`, `GET /me`, `PUT/DELETE /me/email`, `POST /me/email/verify`, `PUT /me/notifications` | [§9](FEATURES.md#9-уведомления) |
-| Импорт выписки | `GET/POST /imports`, `GET/DELETE /imports/{id}`, `POST /imports/{id}/confirm` | [§10](FEATURES.md#10-импорт-выписки) |
-| ВТБ ID | `GET /auth/oidc/config`, `POST /auth/oidc/start`, `POST /auth/oidc/callback`, `DELETE /me/oidc` | [§11](FEATURES.md#11-вход-через-втб-id) |
-
----
-
-## Семья
-
-### `POST /api/families` — создать семью
-
-Публичный, **идемпотентный**, лимит `signup`.
-
-```json
-// запрос
-{"familyName": "Ивановы", "userName": "Анна"}
-// 201
-{
-  "token": "x2Jc…",
-  "currentUserId": "0b9c…",
-  "family": {
-    "id": "5f1e…", "name": "Ивановы", "inviteCode": "K7M2PX", "isDemo": false,
-    "members": [{"id": "0b9c…", "name": "Анна", "color": "#1F5BD8"}]
-  }
-}
-```
-
-| Поле | Правило | Ошибка |
-|---|---|---|
-| `familyName` | 1–80 символов после обрезки пробелов | «Укажите название семьи» |
-| `userName` | 1–60 символов | «Укажите ваше имя» |
-
-Тесты: `test_family.py::test_create_family*`.
-
-### `GET /api/invites/{code}` — семья по коду приглашения
-
-Публичный, лимит `invite`. Код нечувствителен к регистру.
-
-```json
-// 200
-{"code": "K7M2PX", "familyName": "Ивановы", "membersCount": 1}
-```
-
-Ошибки: `422` (`field: code`) — не 6 латинских букв/цифр; `404` (`field: code`) — нет такой семьи.
-
-### `POST /api/invites/{code}/join` — присоединиться
-
-Публичный, **идемпотентный**, лимит `invite`. Тело `{"userName": "Борис"}`, ответ `201` — как у создания семьи.
-Остальные участники получают событие `changed`.
-
-Ошибки: `422 userName`, `422/404 code`, `409` «В семье уже 10 участников».
-
-### `POST /api/demo` — демо-семья
-
-Публичный, лимит `signup`, без тела. Создаёт для посетителя отдельную копию «Семьи Смирновых»
-(взрослые Петя и Маша, ребёнок Соня с карманными деньгами и запросом на покупку; бюджеты на этот
-и прошлый месяц, 13 расходов, 7 платежей) и входит как «Петя». Полный состав — [TEST_DATA.md](TEST_DATA.md).
-Демо-семьи удаляются через 24 часа (`DEMO_TTL_HOURS`). Ответ `201` — как у создания семьи, `isDemo: true`.
-
-Демо-копия — песочница, она не затрагивает настоящие аккаунты:
-
-- `POST /family/leave` в демо не «выходит из семьи», а закрывает сессии всех участников копии (`204`);
-- войти в копию по её кодам или ссылке нельзя (`404`), создать ссылку-приглашение — `403 demo_restricted`;
-- привязать ВТБ ID (`POST /auth/oidc/start` с `intent: link`) и подключить почту (`PUT /me/email`) — `403 demo_restricted`.
-
-Фронтенд, открывая демо из своей семьи, откладывает её сессию и возвращает при «Выйти из демо» (или когда копия
-истекла) — заново входить не нужно.
-
-### `GET /api/family` — моя семья
-
-```json
-// 200
-{"id": "5f1e…", "name": "Ивановы", "inviteCode": "K7M2PX", "isDemo": false, "members": [ … ]}
-```
-
-В `members` только текущие участники в порядке вступления.
-
-### `POST /api/family/leave` — выйти из семьи
-
-Ответ `204`. Участник исчезает из списка, все его сессии закрываются, его расходы остаются семье
-с прежним автором. Если вышел последний участник, семья удаляется со всеми данными.
-
-### `POST /api/family/invite-code` — сменить код приглашения
-
-Без тела. Ответ `200` — семья с новым `inviteCode`. Старый код и все ссылки с ним перестают работать;
-участники остаются, остальные получают событие `changed`. Нужен, если ссылка попала не тому человеку.
-
-### `POST /api/family/switch-user` — демо: войти как другой участник
-
-Только для демо-семьи. Тело `{"userId": "…"}`, ответ `200` — новая сессия (`token`, `currentUserId`, `family`).
-Ошибки: `403` — семья не демо; `404` — нет такого участника в этой семье.
-
-### `GET /api/state` — всё для старта приложения
-
-```json
-// 200
-{
-  "family": { … },
-  "currentUserId": "0b9c…",
-  "budgets":  [Budget, …],     // по возрастанию месяца
-  "expenses": [Expense, …],    // новые сверху
-  "payments": [Payment, …]     // по сроку
-}
-```
-
-Тесты: `test_family.py::test_get_family_and_state`.
-
----
-
-## Бюджет
-
-```ts
-Budget = {
-  familyId: string; monthKey: "YYYY-MM"; totalAmount: number;
-  categoryPlans: {food, housing, transport, kids, other: number};   // всегда все 5, 0 = лимита нет
-  updatedAt: number
-}
-```
-
-### `GET /api/budgets` — все бюджеты семьи
-
-`200` — массив `Budget` по возрастанию месяца.
-
-### `GET /api/budgets/{month}` — бюджет месяца
-
-`200` — `Budget`; `404` — «Бюджет на этот месяц ещё не настроен»; `422 monthKey` — неверный месяц.
-
-### `PUT /api/budgets/{month}` — создать или изменить
-
-**Идемпотентный.** Изменять может любой участник.
-
-```json
-{"totalAmount": 140000, "categoryPlans": {"food": 45000, "housing": 46000}}
-```
-
-| Правило | Ошибка (`field`) |
-|---|---|
-| `totalAmount` > 0, ≤ 2 знаков, ≤ 100 млн | `total` |
-| Лимит категории ≥ 0 | имя категории |
-| Только известные категории | имя категории: «Неизвестная категория» |
-| Σ лимитов ≤ `totalAmount` | `total`: «Сумма лимитов больше общего бюджета» |
-
-Неуказанные категории получают 0. Тесты: `test_budgets.py`.
-
----
-
-## Расходы
-
-```ts
-Expense = {
-  id: string; familyId: string; title: string; amount: number; category: Category;
-  date: "YYYY-MM-DD"; authorId: string | null; authorName: string | null;
-  paymentId: string | null;     // расход создан отметкой платежа
-  createdAt: number
-}
-```
-
-### `GET /api/expenses?month=YYYY-MM`
-
-Без `month` — все расходы семьи. Сортировка: дата по убыванию, при равной дате — новые записи выше.
-
-### `POST /api/expenses` — добавить
-
-**Идемпотентный.** Автор — текущий участник.
-
-```json
-{"title": "Продукты", "amount": 1250.5, "category": "food", "date": "2026-10-21"}
-```
-
-| Поле | Правило | Ошибка |
-|---|---|---|
-| `title` | 1–120 символов после обрезки | «Укажите название» / «Название длиннее 120 символов» |
-| `amount` | > 0, ≤ 2 знаков после запятой, ≤ 100 млн | «Сумма должна быть больше нуля» и др. |
-| `category` | одна из 5 | «Выберите категорию» |
-| `date` | существующая дата `YYYY-MM-DD` | «Укажите дату» |
-
-### `PUT /api/expenses/{id}` — изменить свой
-
-**Идемпотентный.** Тело как у создания. `403` — расход другого участника; `404` — нет такого расхода.
-
-### `DELETE /api/expenses/{id}` — удалить свой
-
-`204`, в том числе если расхода уже нет. `403` — чужой расход. Если расход создан отметкой платежа,
-платёж возвращается в «Предстоит».
-
-Тесты: `test_expenses.py`.
-
----
+# API v2
+
+Базовый путь — `/api`, JSON в UTF-8, поля в `camelCase`, деньги — рубли с не более чем двумя
+знаками после запятой. Даты: `YYYY-MM-DD`, месяцы: `YYYY-MM`. Swagger доступен на `/api/docs`.
+
+Авторизация внешних клиентов: `Authorization: Bearer <token>`; эта схема также объявлена как `BearerAuth`
+в OpenAPI. Браузер использует `cp_session` (`HttpOnly`, `SameSite=Strict`, `Path=/api`, `Secure` в production).
+Bearer имеет приоритет, если переданы оба способа. Все browser-запросы передают credentials и
+`X-Requested-With: common-plan`. Для изменяющего запроса только по cookie отсутствие этого заголовка или
+чужой `Origin` даёт `403 csrf_failed`; GET/HEAD не требуют CSRF-проверки.
+Ошибки имеют форму
+`{"error":{"code":"...","message":"...","field":null}}`.
+
+`Idempotency-Key` (16–100 символов) поддерживают только операции, где повтор может создать деньги или
+сущность: `POST /families`, `POST /invites/{code}/join`, `PUT /budgets/{month}`, `POST/PUT /expenses`,
+`POST/PUT /payments`, `POST /payments/{id}/pay`, `POST /payments/{id}/invoice`,
+`POST /payments/copy-previous-month`, `POST /account/contributions`, `POST /goals`,
+`POST /goals/{id}/contributions`, `POST /imports/card`. Ключ ограничен участником (до входа — IP),
+связан с отпечатком операции и тела; повтор с другим телом отвечает `409`.
+Для анонимных `POST /families` и `POST /invites/{code}/join` повтор возвращает ту же семью/участника,
+но выпускает новый session token: bearer-секрет намеренно не сохраняется открытым в idempotency record.
+Для остальных перечисленных операций повтор возвращает сохранённое тело ответа.
+
+## Участники и вход
+
+- У всех подтверждённых участников `role: "member"`; `isOwner` отмечает владельца.
+- `POST /families {familyName, userName, pdConsent: true, oidcLinkToken?}` создаёт семью, владельца и личный
+  `loginId`. Без явного согласия отвечает `422`, поле `pdConsent`.
+- `POST /auth/login {loginId}` выдаёт сессию. На запрос действует signup rate limit; неизвестный и
+  неверный ID дают одинаковую ошибку и выравниваются по минимальному времени ответа.
+- `POST /auth/logout` отзывает только предъявленную сессию; сессии на других устройствах сохраняются.
+  Cookie удаляется. Удаление или исключение участника отзывает все его семейные сессии.
+- `POST /auth/session/cookie` с Bearer переносит ту же сессию в cookie без создания новой; маршрут нужен
+  для одноразового перехода клиентов, которые раньше сохраняли токен в `localStorage`.
+- Вход ВТБ ID/OIDC использует одноразовые `state`, `nonce`, PKCE и точное сравнение `redirectUri`;
+  подпись, `iss`, `aud`, `exp` и `nonce` проверяются до выдачи сессии.
+- `GET /me` возвращает личный `loginId` только владельцу текущей сессии. Для прототипа ID хранится
+  зашифрованным для повторного показа и дополнительно как SHA-256 для поиска; после выхода поле удаляется.
+- `GET /invites/{code}`, `POST /invites/{code}/join` работают для кода и 16-символьной ссылки.
+  Join требует `{userName, pdConsent: true, oidcLinkToken?}` и всегда создаёт участника со статусом `pending`
+  без доступа к бюджету. Время и версия согласия сохраняются у участника.
+- `POST /family/members/{id}/approve|reject`, `DELETE /family/members/{id}` и
+  `POST /family/members/{id}/make-owner` доступны только владельцу.
+  Все подтверждённые участники видят имя и время заявки. Владелец не может выйти, пока владение не передано.
+  После отказа заявитель остаётся в изолированном режиме, может прочитать `member_rejected` и выйти;
+  бюджет и состав семьи ему не выдаются.
+
+Удалены и отвечают 404: детские приглашения, `/allowances`, `/purchase-requests` и связанные действия.
+
+## Покупки
+
+`POST/PUT /expenses` принимает `source: shared|personal`, `splitMode: none|equal|shares`,
+`splitMembers` и `splitShares` (базисные пункты, сумма 10 000), `paidBy`. Для ручного создания
+`source=personal` запрещён (422); личный источник создаёт только подтверждение импорта. Старые поля
+`accountMode` и `splitPercentages` временно поддерживаются и помечены устаревшими.
+
+`POST /imports/card {month?: "YYYY-MM"}` создаёт или возвращает открытый черновик покупок с
+эмулированной личной карты ВТБ текущего участника. Набор из 8–13 операций детерминирован участником
+и месяцем; уже подтверждённые операции не возвращаются как доступные и повторно не добавляются. Черновик и
+его строки видит только автор. Маршрут принимает `Idempotency-Key` и использует общий лимит записей.
+В банковском контуре источник выписки заменяется через интерфейс `CardStatementProvider`, а формат
+результата остаётся тем же CSV, который проверяет серверный импорт.
+
+`POST /imports/{id}/lines/{lineId}/dismiss` скрывает строку неподтверждённого импорта. Отпечаток скрытой
+операции запоминается для этого участника, поэтому такая же покупка не предлагается в следующем импорте;
+предложения, которые показали три раза в разные дни, скрываются автоматически. Ответ — обновлённый импорт
+без скрытых строк.
+Реализация: [`backend/app/api/money.py`](../backend/app/api/money.py),
+[`backend/app/services/imports.py`](../backend/app/services/imports.py),
+[`backend/app/schemas.py`](../backend/app/schemas.py).
+
+## Категории
+
+- `GET /categories` возвращает пять встроенных и семейные категории. Встроенные категории имеют
+  `builtin: true`, семейные — ключ `custom:{id}`.
+- `POST /categories {name}` создаёт семейную категорию; `PATCH /categories/{id} {name}` переименовывает,
+  `DELETE /categories/{id}` удаляет. Управлять семейным справочником может любой активный участник;
+  одинаковые названия без учёта регистра запрещены, лимит — 30 своих категорий.
+- При удалении категории расходы, платежи, правила подсказок и планы бюджета переносятся в `other`, поэтому
+  исторические записи не получают несуществующий ключ.
+
+Реализация и ограничения: [`backend/app/api/categories.py`](../backend/app/api/categories.py),
+[`backend/app/services/categories.py`](../backend/app/services/categories.py),
+[`backend/migrations/versions/20261129_0015_family_categories.py`](../backend/migrations/versions/20261129_0015_family_categories.py).
 
 ## Обязательные платежи
 
-```ts
-Payment = {
-  id: string; familyId: string; title: string; amount: number; category: Category;
-  dueDate: "YYYY-MM-DD"; status: "upcoming" | "paid";
-  expenseId: string | null;     // расход, созданный при оплате
-  authorId: string | null; createdAt: number
-}
-```
+`POST/PUT /payments` поддерживает:
 
-### `GET /api/payments?month=YYYY-MM`
+- `amountMode: fixed|invoice`;
+- `recurrence: once|weekly|monthly|quarterly|yearly|custom`, `interval`, `intervalUnit`,
+  `endMode: never|date|count`, `endDate`, `occurrences`;
+- деление `none|equal|shares`;
+- `paymentMethod: autopay|online|transfer`. Устаревшее входное значение `manual` временно нормализуется
+  в `online`, но в ответах не возвращается.
 
-Сортировка по сроку, при равном сроке — по времени создания.
+Для автоплатежа обязательны `autopayType`, `providerCategory`, `providerName`,
+`providerIdentifier`; лимит задаётся `limitAmount`. Разрешённые комбинации возвращает
+`GET /payments/autopay-catalog`. Для `online` и `transfer` поле `paymentDetails` содержит получателя, способ
+`sbp_phone|card|bank_account|uin`, реквизиты и назначение. В списках карта маскируется, полный номер
+возвращает только `GET /payments/{id}`.
+Контракт и проверка значений: [`backend/app/schemas.py`](../backend/app/schemas.py),
+[`backend/app/services/finance.py`](../backend/app/services/finance.py), миграция старого `manual`:
+[`backend/migrations/versions/20261129_0014_payment_methods_and_import_suggestions.py`](../backend/migrations/versions/20261129_0014_payment_methods_and_import_suggestions.py).
 
-### `POST /api/payments` — добавить
+- `POST /payments/{id}/pay` — оплатить с общего счёта; при нехватке 409 с суммой дефицита.
+- `POST /payments/{id}/paid` — совместимый маршрут «записать оплату»/«вернуть».
+- `POST /payments/{id}/invoice {amount}` — эмуляция выставленного счёта.
+- Следующее вхождение серии создаётся идемпотентно. Фоновый автоплатёж использует блокировки строк,
+  поэтому две реплики не создают двойного расхода.
 
-**Идемпотентный.** `{"title": "Аренда", "amount": 38000, "category": "housing", "dueDate": "2026-11-01"}`.
-Правила полей как у расхода, дата — в поле `dueDate`.
+В прототипе `/pay` вызывает demo-адаптер. Реальный `PaymentGateway` должен выполнить операцию
+идемпотентно по `payment.id`; конкретные адреса, поля и подпись банковского API в проекте не предполагаются.
 
-### `PUT /api/payments/{id}` — изменить
+## Общий счёт и отчёты
 
-**Идемпотентный.** Любой участник. `422` — платёж уже оплачен («Сначала верните его в предстоящие»); `404` — нет платежа.
+- `POST /account/contributions` — пополнение.
+- `GET /account/auto-topups` — расписания активных участников семьи. `POST /account/auto-topups` создаёт
+  своё еженедельное или ежемесячное правило; `PATCH/DELETE /account/auto-topups/{id}` меняют или удаляют
+  только правило текущего участника. Ежемесячный запуск задаётся числом 1–28 либо последним днём месяца;
+  на участника можно создать не больше трёх правил.
+- `GET /account/summary?month=YYYY-MM` — остаток, план, остаток после плана, взносы и по каждому
+  участнику: доля, личная оплата, `due`, `overpaid`, проценты, статус и `topUpSuggestion`.
+- `GET /analytics?month=YYYY-MM&months=6` — месячные ряды, категории, топ, взносы/доли и платежи.
+- `GET /calendar?month=YYYY-MM` — расходы, платежи и фактический/плановый остаток по дням.
+- `GET/PATCH /me/preferences` — `debtReminderThreshold` (по умолчанию 1 000 ₽),
+  `defaultSplit: equal|none|ask`, `calendarEnabled`, `splitNotifications`. Тема остаётся на клиенте.
 
-### `DELETE /api/payments/{id}`
+Уведомление о долге получает только сам участник, не чаще одного раза за месяц.
+При создании или значимом изменении разделённой траты участники с ненулевой долей, кроме автора, получают
+адресное уведомление `split_expense`; его можно отключить через `splitNotifications: false`.
+Реализация: [`backend/app/api/autotopup.py`](../backend/app/api/autotopup.py),
+[`backend/app/services/autotopup.py`](../backend/app/services/autotopup.py),
+[`backend/app/services/notifications.py`](../backend/app/services/notifications.py),
+[`backend/app/services/me.py`](../backend/app/services/me.py).
 
-`204`. `422` — платёж оплачен.
+## Персональные данные и журнал
 
-### `POST /api/payments/{id}/paid` — оплачен / не оплачен
+- Публичный `GET /legal` возвращает `operatorName`, `operatorContact`, `policyVersion` для страницы политики.
+- `GET /me/export` — JSON-пакет текущего субъекта: профиль, название семьи, связанные с ним расходы, созданные
+  платежи без реквизитов, взносы, уведомления, настройки, импорты и согласие. Использует write rate limit.
+- `DELETE /me` — отзыв согласия и обезличивание. Отзывает все сессии, стирает идентификаторы и загруженные
+  выписки, но сохраняет обезличенные финансовые записи семьи. Владелец получает `409`, пока не передаст владение.
+- `GET /family/audit?limit=20&cursor=...` — журнал семьи для подтверждённого участника, новые события первыми.
+  Ответ: `{items, nextCursor}`. Ожидающий подтверждения получает `403`.
 
-```json
-// запрос
-{"paid": true}
-// 200
-{"payment": Payment, "expense": Expense | null}
-```
+## Метрики
 
-- `paid: true`: создаётся расход на сумму платежа (автор — кто отметил; дата — сегодня, если платёж
-  этого месяца, иначе — дата платежа), статус `paid`. Сумма уходит из «Зарезервировано» в «Потрачено».
-- `paid: false`: связанный расход удаляется, статус `upcoming`, сумма снова в резерве.
-- Платёж уже в нужном статусе — ничего не меняется, `expense: null`.
+`GET /api/metrics` (полный путь уже включает `/api`) отдаёт Prometheus text format: число запросов по
+шаблону маршрута и статусу, histogram длительности, активные SSE и ошибки фоновых задач. Требуется
+`Authorization: Bearer <METRICS_TOKEN>`; если токен не настроен, endpoint отвечает `404`.
 
-### `POST /api/payments/copy-previous-month` — перенести из прошлого месяца
+## Совместимость
 
-**Идемпотентный.** `{"monthKey": "2026-11"}` → `{"added": 2, "payments": [Payment, …]}`.
-Копирует платежи прошлого месяца как предстоящие, кроме тех, чьё название уже есть в целевом месяце.
-День сохраняется; 31-е в коротком месяце становится последним днём.
+`GET /state`, бюджеты, цели, импорт, чеки, уведомления, OIDC, SSE `/events`, health/readiness и
+старые месячные сводки сохранены. Серверных `POST /demo` и `POST /family/switch-user` больше нет:
+кнопка «Открыть демо» запускает изолированную семью целиком в браузере. Пока она открыта, фронтенд не
+обращается к API и `/events`; состояние хранится локально и удаляется при выходе из демо.
 
-Тесты: `test_payments.py`.
+`GET /events` требует активного участника и принимает Bearer либо session cookie. Сервер периодически
+перепроверяет сессию и статус: logout, исключение или истечение TTL закрывают уже открытый поток.
 
----
-
-## Сводка и проверка покупки
-
-### `GET /api/months/{month}/summary`
-
-```json
-{
-  "monthKey": "2026-10", "hasBudget": true,
-  "plan": 140000, "spent": 67889.9, "reserved": 21000,
-  "leftByPlan": 72110.1, "freeByPlan": 51110.1, "unallocated": 0,
-  "categories": [
-    {"key": "food", "plan": 45000, "spent": 12120.4, "reserved": 0, "left": 32879.6,
-     "status": "ok", "overByExpenses": false}
-  ],
-  "upcomingPayments": [Payment], "paidPayments": [Payment], "expenses": [Expense]
-}
-```
-
-`left` категории = лимит − потрачено − зарезервировано (отрицательный — лимит превышен).
-`overByExpenses` — превышен уже фактическими расходами, а не только резервом. Формулы — в [ARCHITECTURE.md](ARCHITECTURE.md#1-что-делает-продукт).
-
-### `POST /api/months/{month}/purchase-check`
-
-Ничего не меняет и не рассылает событий.
-
-```json
-// запрос: category необязательна
-{"amount": 15000, "category": "other"}
-// 200
-{
-  "verdict": "category-over",
-  "amount": 15000, "freeBefore": 51110.1, "freeAfter": 36110.1,
-  "category": {CategorySummary}, "categoryLeftAfter": -9469.5,
-  "reservedPayments": [Payment]
-}
-```
-
-| `verdict` | Условие (проверяется по порядку) |
-|---|---|
-| `not-enough` | `freeAfter` < 0 |
-| `category-over` | у категории есть лимит и `categoryLeftAfter` < 0 |
-| `tight` | `freeAfter` < 5% плана |
-| `ok` | иначе |
-
-Тесты: `test_summary.py`.
-
----
-
-## Служебные
-
-### `GET /health`, `GET /api/health`
-
-Процесс жив: `{"status": "ok", "service": "backend"}`. Для liveness-проверок; `/health` доступен только
-внутри сети контейнеров.
-
-### `GET /api/ready`
-
-Готовность принимать трафик: `200 {"status": "ok", "checks": {"database": "ok", "redis": "ok"}}`
-или `503 {"status": "degraded", …}`. Для readiness-проверок балансировщика.
-
-### `GET /api/events`
-
-Поток Server-Sent Events (`text/event-stream`), требуется токен. `EventSource` не умеет передавать
-`Authorization`, поэтому фронтенд читает поток через `fetch` (`subscribeToChanges` в `frontend/src/api/client.ts`).
-
-```
-event: ready
-data: {"memberId": "0b9c…"}
-
-event: changed
-data: {"type": "changed", "by": "7d1a…"}
-
-: ping
-```
-
-| Сообщение | Что делать клиенту |
-|---|---|
-| `ready` | Подключились. После переподключения — перечитать `/state` (могли пропустить события) |
-| `changed` | Кто-то в семье изменил данные — перечитать `/state` |
-| `: ping` | Комментарий раз в 15 секунд, держит соединение через прокси; игнорировать |
-
-Тесты: `test_realtime.py`.
+Даты и месяцы принимаются только в диапазоне 2000–2100. Названия нормализуются в NFC; управляющие,
+двунаправляющие и невидимые Unicode-символы отклоняются. Ошибки валидации отвечают `422`, конфликт
+идемпотентности/остатка — `409`, превышение тела — `413`, лимита — `429`, неготовность — `503`.

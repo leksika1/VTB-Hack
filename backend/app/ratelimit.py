@@ -13,13 +13,13 @@ from typing import Annotated
 from fastapi import Depends, Request
 
 from .config import get_settings
-from .errors import TooManyRequests
+from .errors import RateLimitUnavailable, TooManyRequests
 from .infra import get_redis
 
 log = logging.getLogger("app.ratelimit")
 
 
-async def hit(key: str, limit: int, window: int) -> bool:
+async def hit(key: str, limit: int, window: int, *, fail_open: bool = True) -> bool:
     """Засчитать запрос. True — укладываемся в лимит."""
     now = time.time()
     index = int(now // window)
@@ -28,9 +28,10 @@ async def hit(key: str, limit: int, window: int) -> bool:
         async with get_redis().pipeline(transaction=True) as pipe:
             count, _, before = await pipe.incr(current).expire(current, window * 2).get(previous).execute()
     except Exception:
-        # Redis недоступен: лучше временно пропустить запрос, чем положить весь сервис
         log.exception("rate limit check failed")
-        return True
+        if fail_open:
+            return True
+        raise RateLimitUnavailable() from None
     elapsed_share = (now % window) / window
     return count + int(before or 0) * (1 - elapsed_share) <= limit
 
@@ -43,9 +44,19 @@ def client_ip(request: Request) -> str:
 def limit_by_ip(scope: str, limit_of: Callable[[], int]):
     async def dependency(request: Request) -> None:
         settings = get_settings()
-        if settings.rate_limit_enabled and not await hit(
-            f"{scope}:{client_ip(request)}", limit_of(), settings.rate_limit_window_seconds
-        ):
+        if not settings.rate_limit_enabled:
+            return
+        try:
+            allowed = await hit(
+                f"{scope}:{client_ip(request)}", limit_of(), settings.rate_limit_window_seconds,
+                fail_open=False,
+            )
+        except RateLimitUnavailable:
+            raise
+        except Exception:
+            log.exception("rate limit dependency failed")
+            raise RateLimitUnavailable() from None
+        if not allowed:
             raise TooManyRequests()
 
     return Depends(dependency)
@@ -60,5 +71,10 @@ async def check_member_limit(member_id: str, write: bool) -> None:
     if not settings.rate_limit_enabled:
         return
     scope, limit = ("write", settings.rate_limit_write) if write else ("read", settings.rate_limit_read)
-    if not await hit(f"{scope}:{member_id}", limit, settings.rate_limit_window_seconds):
+    try:
+        allowed = await hit(f"{scope}:{member_id}", limit, settings.rate_limit_window_seconds)
+    except Exception:
+        log.exception("member rate limit check failed")
+        return
+    if not allowed:
         raise TooManyRequests()

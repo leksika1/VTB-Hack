@@ -3,35 +3,38 @@ import { persist } from 'zustand/middleware';
 import type { ExpenseCategory, Role, Tab, Toast } from '../types';
 import { toMonthKey } from '../utils/date';
 import { EXIT_MS } from '../utils/motion';
+import { createSafeLocalStorage } from '../utils/safeStorage';
 
-/** A purchase being checked; it travels between the calculator and the forms opened from it */
-export interface PurchaseDraft {
+/** Значения из формы расхода при переносе будущей покупки в платёж. */
+export interface PaymentPrefill {
   amount?: number;
   category?: ExpenseCategory;
+  title?: string;
+  dueDate?: string;
 }
 
 export type ModalState =
   | { type: 'expenseForm'; expenseId?: string; prefill?: { title?: string; amount?: number; category?: ExpenseCategory } }
   | { type: 'expenseDetails'; expenseId: string }
-  /** focus — the category whose limit should be revised; purchase — the check to return to after saving */
-  | { type: 'budgetForm'; focus?: ExpenseCategory; purchase?: PurchaseDraft }
-  /** planned — a future purchase reserved like a payment, opened from the calculator or the expense form */
-  | { type: 'paymentForm'; paymentId?: string; prefill?: PurchaseDraft & { title?: string; dueDate?: string }; planned?: boolean }
-  | { type: 'purchaseCheck'; prefill?: PurchaseDraft }
+  | { type: 'budgetForm'; focus?: ExpenseCategory }
+  /** planned — a future purchase reserved like a payment, opened from the expense form */
+  | { type: 'paymentForm'; paymentId?: string; prefill?: PaymentPrefill; planned?: boolean }
+  | { type: 'paymentDetails'; paymentId: string }
   | { type: 'invite' }
-  | { type: 'allowanceForm'; memberId: string }
-  | { type: 'purchaseRequestForm' }
   | { type: 'goalForm'; goalId?: string }
-  | { type: 'personalPurchases' }
-  | { type: 'accountContribution'; amount: number }
+  | { type: 'accountContribution'; amount?: number }
   | { type: 'goalContribution'; goalId: string }
+  | { type: 'notifications' }
   | null;
 
 export type Theme = 'light' | 'dark' | 'system';
 export type DataStatus = 'loading' | 'ready' | 'error';
+export type ProfileSection = 'settings' | 'access';
 
 interface UIState {
   tab: Tab;
+  profileOpen: boolean;
+  profileSection: ProfileSection;
   /** Month the user is viewing. Independent from the date of an expense being edited. */
   monthKey: string;
   /** Direction of the last month change, drives the carousel: 1 — forward, -1 — back */
@@ -39,19 +42,17 @@ interface UIState {
   modal: ModalState;
   toasts: Toast[];
   theme: Theme;
-  /** Demo switch: make every request to the mock server fail */
-  simulateErrors: boolean;
   dataStatus: DataStatus;
   /** Invite links created in this tab: the server shows a code only once. Key: `${familyId}:${role}` */
   inviteLinks: Record<string, { url: string; expiresAt: number }>;
   setTab: (tab: Tab) => void;
+  setProfileOpen: (profileOpen: boolean, section?: ProfileSection) => void;
   setMonthKey: (monthKey: string) => void;
   openModal: (modal: NonNullable<ModalState>) => void;
   closeModal: () => void;
   addToast: (message: string, type?: Toast['type'], action?: Toast['action']) => void;
   removeToast: (id: string) => void;
   setTheme: (theme: Theme) => void;
-  setSimulateErrors: (value: boolean) => void;
   setDataStatus: (status: DataStatus) => void;
   rememberInviteLink: (familyId: string, role: Role, link: { url: string; expiresAt: number }) => void;
 }
@@ -60,16 +61,18 @@ export const useUIStore = create<UIState>()(
   persist(
     (set, get) => ({
       tab: 'overview',
+      profileOpen: false,
+      profileSection: 'settings',
       monthKey: toMonthKey(),
       monthDirection: 1,
       modal: null,
       toasts: [],
       theme: 'light',
-      simulateErrors: false,
       dataStatus: 'loading',
       inviteLinks: {},
 
-      setTab: (tab) => set({ tab }),
+      setTab: (tab) => set({ tab, profileOpen: false }),
+      setProfileOpen: (profileOpen, profileSection = 'settings') => set({ profileOpen, profileSection }),
       setMonthKey: (monthKey) =>
         set((state) => (monthKey === state.monthKey ? state : { monthKey, monthDirection: monthKey > state.monthKey ? 1 : -1 })),
       openModal: (modal) => set({ modal }),
@@ -87,14 +90,23 @@ export const useUIStore = create<UIState>()(
       },
 
       setTheme: (theme) => set({ theme }),
-      setSimulateErrors: (simulateErrors) => set({ simulateErrors }),
       setDataStatus: (dataStatus) => set({ dataStatus }),
       rememberInviteLink: (familyId, role, link) =>
         set((state) => ({ inviteLinks: { ...state.inviteLinks, [`${familyId}:${role}`]: link } })),
     }),
     {
       name: 'fb-ui-v2',
-      partialize: (s) => ({ theme: s.theme, simulateErrors: s.simulateErrors }),
+      partialize: (s) => ({ theme: s.theme }),
+      storage: createSafeLocalStorage<Pick<UIState, 'theme'>>(),
+      merge: (persisted, current) => {
+        const value = typeof persisted === 'object' && persisted !== null && 'theme' in persisted
+          ? persisted.theme
+          : null;
+        return {
+          ...current,
+          theme: value === 'dark' || value === 'system' || value === 'light' ? value : 'light',
+        };
+      },
     }
   )
 );

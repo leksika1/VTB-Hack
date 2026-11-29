@@ -1,6 +1,6 @@
 import { useEffect, useState, type ClipboardEvent, type FormEvent } from 'react';
-import { ArrowLeft, Bank, Play, Deposit } from '../components/ui/icons';
-import { NotificationItem, NotificationItemButtonPanel, NotificationItemContent, ProgressPage, T } from '@admiral-ds/react-ui';
+import { ArrowLeft, Bank, Play } from '../components/ui/icons';
+import { CheckboxField, NotificationItem, NotificationItemButtonPanel, NotificationItemContent, T } from '@admiral-ds/react-ui';
 import type { InvitePreview } from '../types';
 import {
   clearLinkToken,
@@ -10,6 +10,7 @@ import {
   getLinkToken,
   getOidcConfig,
   joinFamily,
+  loginById,
   startDemo,
   startOidc,
   type OidcConfig,
@@ -22,8 +23,9 @@ import { BrandMark } from '../components/layout/AppShell';
 import { Field, FormError } from '../components/ui/Field';
 import { Button } from '../components/ui/Button';
 import { Skeleton } from '../components/ui/Feedback';
+import { WelcomeStory } from '../components/layout/WelcomeStory';
 
-type Mode = 'create' | 'join';
+type Mode = 'create' | 'join' | 'login';
 
 interface OnboardingPageProps {
   /** Code from an invite link (?invite=…) */
@@ -76,24 +78,7 @@ export function OnboardingPage({ invite, onInviteDismiss }: OnboardingPageProps)
     <div className="welcome">
       <header className="welcome-brand"><BrandMark size={36} /><T font="Header/H5">Общий план</T></header>
       <main className="welcome-layout">
-        <section className="welcome-story" aria-label="Семейный бюджет">
-          <T as="h2" font="Header/H1" color="Special/Static White">Ваш семейный бюджет</T>
-          <T as="p" font="Body/Body 1 Long" color="Special/Static White" className="mt-3 max-w-sm">Расходы, платежи и общие накопления всей семьи.</T>
-          <div className="welcome-goal" aria-label="Пример семейной цели">
-            <div className="welcome-goal-heading">
-              <span className="welcome-goal-icon"><Deposit size={26} aria-hidden /></span>
-              <div>
-                <T as="div" font="Caption/Caption 1" color="Neutral/Neutral 70">Цель демо-семьи</T>
-                <T as="div" font="Subtitle/Subtitle 2">Стиральная машина</T>
-              </div>
-            </div>
-            <div className="mt-4 flex flex-wrap items-baseline gap-x-2">
-              <T font="Header/H3">45 000 ₽</T>
-              <T font="Body/Body 2 Short" color="Neutral/Neutral 70">из 60 000 ₽</T>
-            </div>
-            <ProgressPage percent={75} role="progressbar" aria-label="Накоплено на цель" aria-valuemin={0} aria-valuemax={100} aria-valuenow={75} />
-          </div>
-        </section>
+        <WelcomeStory />
         <section className="welcome-panel">
           {vtbConfirmed && (
             <NotificationItem status="success" displayStatusIcon isBorderHidden className="mb-6">
@@ -124,10 +109,12 @@ export function OnboardingPage({ invite, onInviteDismiss }: OnboardingPageProps)
             <>
               {mode && <Button size="sm" variant="ghost" icon={<ArrowLeft size={16} />} onClick={() => setMode(null)}>Назад</Button>}
               <T as="h1" font="Header/H3" className="mt-3">
-                {mode === 'create' ? 'Новая семья' : mode === 'join' ? 'Вход по приглашению' : 'Войти в Общий план'}
+                {mode === 'create' ? 'Новая семья' : mode === 'join' ? 'Вход по приглашению'
+                  : mode === 'login' ? 'Вход по личному ID' : 'Войти в Общий план'}
               </T>
               <div className="mt-6 space-y-3">
-                {mode === 'create' ? <CreateForm /> : mode === 'join' ? <JoinForm invite={null} /> : (
+                {mode === 'create' ? <CreateForm /> : mode === 'join' ? <JoinForm invite={null} />
+                  : mode === 'login' ? <LoginForm /> : (
                   <>
                     {oidc?.enabled && !vtbConfirmed && (
                       <Button fullWidth size="lg" icon={<Bank size={18} />} loading={oidcPending} onClick={signInWithBank}>
@@ -135,7 +122,8 @@ export function OnboardingPage({ invite, onInviteDismiss }: OnboardingPageProps)
                       </Button>
                     )}
                     <Button fullWidth size="lg" variant="secondary" onClick={() => setMode('create')}>Создать семью</Button>
-                    <Button fullWidth variant="ghost" onClick={() => setMode('join')}>У меня есть код</Button>
+                    <Button fullWidth variant="ghost" onClick={() => setMode('login')}>Войти по личному ID</Button>
+                    <Button fullWidth variant="ghost" onClick={() => setMode('join')}>У меня есть приглашение</Button>
                   </>
                 )}
               </div>
@@ -171,6 +159,37 @@ export function OnboardingPage({ invite, onInviteDismiss }: OnboardingPageProps)
   );
 }
 
+function LoginForm() {
+  const addToast = useUIStore((s) => s.addToast);
+  const login = useAsyncAction(loginById);
+  const [loginId, setLoginId] = useState('');
+  const [submitted, setSubmitted] = useState(false);
+
+  const onSubmit = async (event: FormEvent) => {
+    event.preventDefault();
+    setSubmitted(true);
+    if (!loginId.trim()) return;
+    const result = await login.run(loginId);
+    if (result.ok) addToast(`Открыта семья «${result.value.name}»`);
+  };
+
+  return (
+    <form onSubmit={onSubmit} noValidate className="space-y-4">
+      <Field
+        label="Личный ID участника"
+        value={loginId}
+        onChange={(event) => setLoginId(event.target.value.toUpperCase())}
+        placeholder="XXXXX-XXXXX"
+        maxLength={11}
+        autoComplete="username"
+        error={submitted && !loginId.trim() ? 'Введите личный ID' : login.errorField === 'loginId' ? login.error : null}
+      />
+      {login.error && login.errorField !== 'loginId' && <FormError>{login.error}</FormError>}
+      <Button type="submit" fullWidth size="lg" loading={login.pending}>Войти</Button>
+    </form>
+  );
+}
+
 function CreateForm() {
   const addToast = useUIStore((s) => s.addToast);
   const requestId = useRequestId();
@@ -178,12 +197,13 @@ function CreateForm() {
   const [familyName, setFamilyName] = useState('');
   const [userName, setUserName] = useState('');
   const [submitted, setSubmitted] = useState(false);
+  const [pdConsent, setPdConsent] = useState(false);
 
   const onSubmit = async (e: FormEvent) => {
     e.preventDefault();
     setSubmitted(true);
-    if (!familyName.trim() || !userName.trim()) return;
-    const res = await create.run(familyName, userName, requestId);
+    if (!familyName.trim() || !userName.trim() || !pdConsent) return;
+    const res = await create.run(familyName, userName, pdConsent, requestId);
     if (res.ok) addToast(`Семья «${res.value.name}» создана. Пригласите партнёра на вкладке «Семья».`);
   };
 
@@ -207,6 +227,8 @@ function CreateForm() {
         autoComplete="given-name"
         error={submitted && !userName.trim() ? 'Укажите имя — его увидят участники' : create.errorField === 'userName' ? create.error : null}
       />
+      <ConsentField checked={pdConsent} onChange={setPdConsent}
+        error={submitted && !pdConsent ? 'Подтвердите согласие, чтобы продолжить' : create.errorField === 'pdConsent' ? create.error : null} />
       {create.error && !create.errorField && <FormError>{create.error}</FormError>}
       <Button type="submit" fullWidth size="lg" loading={create.pending}>
         Создать семью
@@ -230,18 +252,19 @@ function JoinForm({
   const [code, setCode] = useState(invite ?? '');
   const [userName, setUserName] = useState('');
   const [submitted, setSubmitted] = useState(false);
+  const [pdConsent, setPdConsent] = useState(false);
   const preview = useInvitePreview(invite);
 
   const onSubmit = async (e: FormEvent) => {
     e.preventDefault();
     setSubmitted(true);
-    if (!code.trim() || !userName.trim()) return;
-    const res = await join.run(code, userName, requestId);
+    if (!code.trim() || !userName.trim() || !pdConsent) return;
+    const res = await join.run(code, userName, pdConsent, requestId);
     if (!res.ok) return;
     clearInviteFromUrl();
-    // Link and child codes never equal family.inviteCode, so App cannot tell on its own that the invite is used
+    // An invite link never equals family.inviteCode, so App cannot infer the join source on its own.
     onJoined?.();
-    if (res.value.pending) addToast('Заявка отправлена. Ждём, когда взрослый участник подтвердит вход.', 'info');
+    if (res.value.pending) addToast('Заявка отправлена. Ждём подтверждения владельца семьи.', 'info');
     else addToast(`Вы присоединились к «${res.value.name}»`);
   };
 
@@ -279,13 +302,11 @@ function JoinForm({
           <T as="h1" font="Header/H3" className="break-words">«{info.familyName}»</T>
           <p className="text-ink-2">
             {info.membersCount} {plural(info.membersCount, 'участник', 'участника', 'участников')},{' '}
-            {info.role === 'child' ? 'вы войдёте как ребёнок' : 'вы войдёте как взрослый участник'}
+            вы войдёте как участник
           </p>
           <p className="text-ink-2">
-            {info.role === 'child'
-              ? 'Вы будете видеть свои расходы и карманные деньги и сможете просить о покупках.'
-              : 'Вы будете видеть общий план, расходы и платежи и сможете добавлять свои.'}
-            {info.needsApproval && ' Вход по коду подтверждает взрослый участник семьи — до этого данные семьи не видны.'}
+            Вы будете видеть общий план, расходы и платежи и сможете добавлять свои.
+            {info.needsApproval && ' Вход подтверждает владелец семьи — до этого данные бюджета не видны.'}
           </p>
         </>
       )}
@@ -306,7 +327,10 @@ function JoinForm({
         autoComplete="given-name"
         error={submitted && !userName.trim() ? 'Укажите имя — его увидят участники' : join.errorField === 'userName' ? join.error : null}
       />
-      {join.error && join.errorField !== 'code' && join.errorField !== 'userName' && <FormError>{join.error}</FormError>}
+      <ConsentField checked={pdConsent} onChange={setPdConsent}
+        error={submitted && !pdConsent ? 'Подтвердите согласие, чтобы продолжить' : join.errorField === 'pdConsent' ? join.error : null} />
+      {join.error && join.errorField !== 'code' && join.errorField !== 'userName'
+        && join.errorField !== 'pdConsent' && <FormError>{join.error}</FormError>}
       {invite && join.errorField === 'code' && <FormError>{join.error}</FormError>}
       <Button type="submit" fullWidth size="lg" loading={join.pending}>
         Присоединиться
@@ -317,6 +341,24 @@ function JoinForm({
         </Button>
       )}
     </form>
+  );
+}
+
+function ConsentField({ checked, onChange, error }: {
+  checked: boolean;
+  onChange: (value: boolean) => void;
+  error?: string | null;
+}) {
+  return (
+    <div>
+      <CheckboxField checked={checked} onChange={(event) => onChange(event.currentTarget.checked)}>
+        Я согласен(на) с обработкой персональных данных в соответствии с{' '}
+        <a className="text-brand underline underline-offset-2" href="/privacy" target="_blank" rel="noreferrer">
+          политикой обработки персональных данных
+        </a>
+      </CheckboxField>
+      {error && <p className="mt-1 text-[13px] text-danger" role="alert">{error}</p>}
+    </div>
   );
 }
 
@@ -365,7 +407,7 @@ function CodeField({ label, value, onChange, error }: { label: string; value: st
   return (
     <Field
       label={label}
-      hint="Шесть символов из приглашения. Вход подтвердит взрослый участник."
+      hint="Шесть символов из приглашения. Вход подтвердит владелец семьи."
       value={value}
       onChange={(e) => onChange(clean(e.target.value).slice(0, CODE_LENGTH))}
       onPaste={onPaste}

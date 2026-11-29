@@ -1,17 +1,19 @@
 from fastapi import APIRouter, Query, Request, Response
 
 from ..deps import CurrentMember, Db, IdempotencyKey, ParentMember, mark_silent
-from .. import presenters
+from .. import audit, presenters
 from ..domain.budget import check_purchase
 from ..errors import NotFound
 from ..models import Budget
 from ..schemas import (
     BudgetIn,
     BudgetOut,
+    AutopayCatalogOut,
     CopyPaymentsIn,
     CopyPaymentsOut,
     ExpenseIn,
     ExpenseOut,
+    InvoiceIn,
     MonthSummaryOut,
     PaymentIn,
     PaymentOut,
@@ -21,13 +23,20 @@ from ..schemas import (
     PurchaseCheckOut,
 )
 from ..services import finance, goals, idempotency
-from ..validation import amount_to_kop, check_category, check_month_key
+from ..validation import amount_to_kop, check_month_key, validate_category
 
 router = APIRouter()
 
 
 def _dump(model) -> dict:
     return model.model_dump(mode="json", by_alias=True)
+
+
+def _expense_fingerprint_body(body: ExpenseIn) -> dict:
+    values = _dump(body)
+    if "split_percentages" not in body.model_fields_set:
+        values.pop("splitPercentages")
+    return values
 
 
 # ── Бюджет ──
@@ -60,9 +69,7 @@ async def save_budget(month_key: str, body: BudgetIn, member: ParentMember, db: 
 
 @router.get("/expenses", response_model=list[ExpenseOut], tags=["expenses"])
 async def list_expenses(member: CurrentMember, db: Db, month: str | None = Query(None, description="YYYY-MM")):
-    # Ребёнок видит только свои расходы
-    author = None if member.is_parent else member.id
-    return [ExpenseOut.of(e) for e in await finance.list_expenses(db, member.family_id, month, author_id=author)]
+    return [ExpenseOut.of(e) for e in await finance.list_expenses(db, member.family_id, month)]
 
 
 @router.post("/expenses", response_model=ExpenseOut, status_code=201, tags=["expenses"])
@@ -70,7 +77,8 @@ async def create_expense(body: ExpenseIn, member: CurrentMember, db: Db, idem: I
     async def action():
         return _dump(ExpenseOut.of(await finance.create_expense(db, member, body)))
 
-    return await idempotency.run(db, member.id, idem, idempotency.fingerprint("POST expense", _dump(body)), action)
+    fp = idempotency.fingerprint("POST expense", _expense_fingerprint_body(body))
+    return await idempotency.run(db, member.id, idem, fp, action)
 
 
 @router.put("/expenses/{expense_id}", response_model=ExpenseOut, tags=["expenses"])
@@ -78,7 +86,7 @@ async def update_expense(expense_id: str, body: ExpenseIn, member: CurrentMember
     async def action():
         return _dump(ExpenseOut.of(await finance.update_expense(db, member, expense_id, body)))
 
-    fp = idempotency.fingerprint("PUT expense", expense_id, _dump(body))
+    fp = idempotency.fingerprint("PUT expense", expense_id, _expense_fingerprint_body(body))
     return await idempotency.run(db, member.id, idem, fp, action)
 
 
@@ -93,12 +101,32 @@ async def delete_expense(expense_id: str, member: CurrentMember, db: Db):
 
 
 @router.get("/payments", response_model=list[PaymentOut], tags=["payments"])
-async def list_payments(member: ParentMember, db: Db, month: str | None = Query(None, description="YYYY-MM")):
+async def list_payments(member: CurrentMember, db: Db, month: str | None = Query(None, description="YYYY-MM")):
     return [PaymentOut.of(p) for p in await finance.list_payments(db, member.family_id, month)]
 
 
+@router.get("/payments/autopay-catalog", response_model=AutopayCatalogOut,
+            tags=["payments"], summary="Справочник полей автоплатежа")
+async def get_autopay_catalog(member: CurrentMember):
+    return finance.autopay_catalog()
+
+
+@router.get("/payments/{payment_id}", response_model=PaymentOut, tags=["payments"],
+            summary="Карточка платежа с полными реквизитами")
+async def get_payment(payment_id: str, member: CurrentMember, db: Db):
+    payment = await finance._get_payment(db, member, payment_id)
+    if payment is None:
+        raise NotFound("Платёж не найден")
+    result = PaymentOut.of(payment, detailed=True)
+    if result.payment_details:
+        audit.record(db, member, "payment.details_view", entity_type="payment", entity_id=payment.id,
+                     summary="Просмотрены полные реквизиты платежа")
+        await db.commit()
+    return result
+
+
 @router.post("/payments", response_model=PaymentOut, status_code=201, tags=["payments"])
-async def create_payment(body: PaymentIn, member: ParentMember, db: Db, idem: IdempotencyKey = None):
+async def create_payment(body: PaymentIn, member: CurrentMember, db: Db, idem: IdempotencyKey = None):
     async def action():
         return _dump(PaymentOut.of(await finance.create_payment(db, member, body)))
 
@@ -106,7 +134,7 @@ async def create_payment(body: PaymentIn, member: ParentMember, db: Db, idem: Id
 
 
 @router.put("/payments/{payment_id}", response_model=PaymentOut, tags=["payments"])
-async def update_payment(payment_id: str, body: PaymentIn, member: ParentMember, db: Db, idem: IdempotencyKey = None):
+async def update_payment(payment_id: str, body: PaymentIn, member: CurrentMember, db: Db, idem: IdempotencyKey = None):
     async def action():
         return _dump(PaymentOut.of(await finance.update_payment(db, member, payment_id, body)))
 
@@ -115,7 +143,7 @@ async def update_payment(payment_id: str, body: PaymentIn, member: ParentMember,
 
 
 @router.delete("/payments/{payment_id}", status_code=204, tags=["payments"])
-async def delete_payment(payment_id: str, member: ParentMember, db: Db):
+async def delete_payment(payment_id: str, member: CurrentMember, db: Db):
     await finance.delete_payment(db, member, payment_id)
     await db.commit()
     return Response(status_code=204)
@@ -123,15 +151,41 @@ async def delete_payment(payment_id: str, member: ParentMember, db: Db):
 
 @router.post("/payments/{payment_id}/paid", response_model=PaymentPaidOut, tags=["payments"],
              summary="Отметить оплаченным (paid=true) или вернуть в предстоящие (paid=false)")
-async def set_payment_paid(payment_id: str, body: PaymentPaidIn, member: ParentMember, db: Db):
-    payment, expense = await finance.set_payment_paid(db, member, payment_id, body.paid)
+async def set_payment_paid(payment_id: str, body: PaymentPaidIn, member: CurrentMember, db: Db):
+    payment, expense = await finance.set_payment_paid(
+        db, member, payment_id, body.paid, record_today=body.record_today,
+        from_shared_account=body.from_shared_account,
+    )
     out = PaymentPaidOut(payment=PaymentOut.of(payment), expense=ExpenseOut.of(expense) if expense else None)
     await db.commit()
     return out
 
 
+@router.post("/payments/{payment_id}/pay", response_model=PaymentPaidOut, tags=["payments"],
+             summary="Оплатить сейчас с общего счёта")
+async def pay_now(payment_id: str, member: CurrentMember, db: Db, idem: IdempotencyKey = None):
+    async def action():
+        payment, expense = await finance.set_payment_paid(db, member, payment_id, True, from_shared_account=True)
+        return _dump(PaymentPaidOut(payment=PaymentOut.of(payment),
+                                    expense=ExpenseOut.of(expense) if expense else None))
+    return await idempotency.run(db, member.id, idem, idempotency.fingerprint("pay payment", payment_id), action)
+
+
+@router.post("/payments/{payment_id}/invoice", response_model=PaymentOut, tags=["payments"],
+             summary="Эмуляция выставления счёта поставщиком")
+async def issue_invoice(payment_id: str, body: InvoiceIn, member: CurrentMember, db: Db,
+                        idem: IdempotencyKey = None):
+    async def action():
+        payment = await finance.invoice_payment(db, member, payment_id, body.amount)
+        if payment.payment_method == "autopay" and payment.autopay_type == "by_invoice":
+            await finance.attempt_autopay(db, payment)
+        return _dump(PaymentOut.of(payment))
+    return await idempotency.run(db, member.id, idem,
+                                 idempotency.fingerprint("invoice payment", payment_id, body.amount), action)
+
+
 @router.post("/payments/copy-previous-month", response_model=CopyPaymentsOut, tags=["payments"])
-async def copy_payments(body: CopyPaymentsIn, member: ParentMember, db: Db, idem: IdempotencyKey = None):
+async def copy_payments(body: CopyPaymentsIn, member: CurrentMember, db: Db, idem: IdempotencyKey = None):
     async def action():
         copies = await finance.copy_payments_from_previous_month(db, member, body.month_key)
         return _dump(CopyPaymentsOut(added=len(copies), payments=[PaymentOut.of(p) for p in copies]))
@@ -155,6 +209,6 @@ async def month_summary(month_key: str, member: ParentMember, db: Db):
 async def purchase_check(month_key: str, body: PurchaseCheckIn, request: Request, member: ParentMember, db: Db):
     mark_silent(request)
     amount = amount_to_kop(body.amount)
-    category = check_category(body.category) if body.category else None
+    category = await validate_category(db, member.family_id, body.category) if body.category else None
     summary = await finance.month_summary(db, member.family_id, month_key)
     return presenters.purchase_check_out(check_purchase(summary, amount, category))

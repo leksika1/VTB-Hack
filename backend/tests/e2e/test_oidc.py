@@ -37,8 +37,11 @@ def test_first_login_creates_family_then_logs_in(api, new_client):
     r = callback(api, code, state).json()
     assert r["status"] == "unlinked" and r["linkToken"] and r["session"] is None
 
+    assert_error(api.post("/api/families", json={
+        "familyName": "Ивановы", "userName": "Иван", "oidcLinkToken": r["linkToken"], "pdConsent": False,
+    }), 422, "validation_error", "pdConsent")
     created = api.post("/api/families", json={"familyName": "Ивановы", "userName": "Иван",
-                                              "oidcLinkToken": r["linkToken"]})
+                                              "oidcLinkToken": r["linkToken"], "pdConsent": True})
     assert created.status_code == 201
     member_id = created.json()["currentUserId"]
     assert api.get("/api/me", headers=auth(created.json()["token"])).json()["vtbLinked"] is True
@@ -85,8 +88,10 @@ def test_state_and_code_are_single_use(api):
 def test_link_token_is_single_use(api):
     code, state = bank_login(api, login="token-once")
     token = callback(api, code, state).json()["linkToken"]
-    assert api.post("/api/families", json={"familyName": "А", "userName": "Б", "oidcLinkToken": token}).status_code == 201
-    r = api.post("/api/families", json={"familyName": "А", "userName": "Б", "oidcLinkToken": token})
+    assert api.post("/api/families", json={"familyName": "А", "userName": "Б", "oidcLinkToken": token,
+                                             "pdConsent": True}).status_code == 201
+    r = api.post("/api/families", json={"familyName": "А", "userName": "Б", "oidcLinkToken": token,
+                                        "pdConsent": True})
     assert_error(r, 422, field="oidcLinkToken")
 
 

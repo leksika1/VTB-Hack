@@ -17,6 +17,7 @@ services:
     # Две реплики: проверяем, что события и лимиты работают между экземплярами через Redis
     scale: 2
     environment:
+      SESSION_COOKIE_SECURE: "false"
       # Частый ping: обрыв потока через nginx замечается при следующей записи — тесты не ждут по 15 с
       EVENTS_HEARTBEAT_SECONDS: "2"
       # Вход через банк — встроенный тестовый провайдер (docs/FEATURES.md §11)
@@ -27,6 +28,8 @@ services:
       OIDC_ISSUER: http://localhost:5173/api/mock-idp
       OIDC_CLIENT_ID: family-budget
       OIDC_REDIRECT_URIS: http://localhost:5173/auth/callback
+      DATA_ENCRYPTION_KEY: MDEyMzQ1Njc4OTAxMjM0NTY3ODkwMTIzNDU2Nzg5MDE=
+      METRICS_TOKEN: test-metrics-token
   db:
     # Прямой доступ к базе для тестов, которым он нужен (срок сессии, очистка, предел записей)
     ports:

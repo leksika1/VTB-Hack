@@ -1,21 +1,54 @@
 """Вход и привязка через ВТБ ID (docs/FEATURES.md §11). Одноразовые state и linkToken — в Redis."""
+import asyncio
 import json
 import secrets
+import time
 from urllib.parse import urlencode
 
-from sqlalchemy import select
+from sqlalchemy import delete, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from .. import audit
 from ..config import get_settings
-from ..errors import Conflict, DemoOnly, NotFound, ValidationFailed
+from ..errors import Conflict, NotFound, Unauthorized, ValidationFailed
 from ..infra import get_redis
-from ..models import Member
+from ..models import Member, MemberSession
 from ..oidc import OidcError, get_provider, pkce_challenge, validate_id_token
 from ..schemas import OidcCallbackOut
+from ..security import hash_token, normalize_login_id
 from . import families
 
 STATE_TTL = 600
 LINK_TTL = 600
+LOGIN_MIN_SECONDS = 0.075
+# Через свои ссылки, чтобы тест подменял часы и ожидание только здесь, а не во всём event loop
+_monotonic = time.monotonic
+_sleep = asyncio.sleep
+
+
+async def login_by_id(db: AsyncSession, value: str):
+    """Прототип входа до ВТБ ID. Одинаковый ответ не раскрывает существование ID."""
+    started = _monotonic()
+    normalized = normalize_login_id(value)
+    member = await db.scalar(select(Member).where(Member.login_id_hash == hash_token(normalized)))
+    result = await families.issue_session(db, member.id) if member is not None and member.present else None
+    # И успешный, и неуспешный путь занимают не меньше одного времени: по быстрому ответу нельзя
+    # отличить существующий loginId. Распределённый IP-limit остаётся основным рубежом перебора.
+    await _sleep(max(0.0, LOGIN_MIN_SECONDS - (_monotonic() - started)))
+    if result is None:
+        raise Unauthorized("Неверный ID участника")
+    return result
+
+
+async def logout(db: AsyncSession, token: str) -> None:
+    """Отозвать только предъявленную сессию; остальные устройства остаются авторизованы."""
+    session = await db.get(MemberSession, hash_token(token))
+    member = await db.get(Member, session.member_id) if session else None
+    await db.execute(delete(MemberSession).where(MemberSession.token_hash == hash_token(token)))
+    if member:
+        audit.record(db, member, "session.logout", entity_type="member", entity_id=member.id,
+                     summary="Завершён сеанс приложения")
+    await db.commit()
 
 
 def _require_enabled() -> None:
@@ -30,9 +63,6 @@ async def start(intent: str, redirect_uri: str, member: Member | None) -> str:
         raise ValidationFailed("intent: login или link", "intent")
     if intent == "link" and member is None:
         raise ValidationFailed("Чтобы привязать ВТБ ID, войдите в приложение", "intent")
-    if intent == "link" and member.family.is_demo:
-        # Иначе настоящий ВТБ ID оказался бы у участника копии, которую скоро удалят
-        raise DemoOnly("ВТБ ID нельзя привязать к демо-семье. Выйдите из демо и привяжите его в своей семье.")
     # Только заранее разрешённые адреса возврата: иначе код авторизации можно увести на чужой сайт
     if redirect_uri not in settings.oidc_redirect_uri_list:
         raise ValidationFailed("Недопустимый адрес возврата", "redirectUri")
@@ -62,7 +92,7 @@ async def callback(db: AsyncSession, code: str, state: str) -> OidcCallbackOut:
 
     if flow["intent"] == "link":
         member = await db.get(Member, flow["memberId"])
-        if member is None or not member.active or member.family.is_demo:
+        if member is None or not member.active:
             raise OidcError()
         if linked and linked.id != member.id:
             raise Conflict("Этот ВТБ ID уже привязан к другому участнику")
