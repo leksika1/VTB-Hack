@@ -77,9 +77,9 @@ export function ExpenseDayGroups({ expenses, overview = false }: { expenses: Exp
     <div className={overview ? 'expense-day-groups expense-day-groups-overview' : 'expense-day-groups space-y-5'}>
       {groups.map(([date, items]) => (
         <section key={date} aria-label={formatDayHeading(date)}>
-          <div className="mb-1 flex items-baseline justify-between gap-3 px-1 py-2">
-            <h3 className="text-sm font-semibold text-ink-2">{formatDayHeading(date)}</h3>
-            <span className="text-sm text-ink-3 tabular">−{formatCurrency(sumAmounts(items.map((expense) => expense.amount)))}</span>
+          <div className="expense-day-heading mb-1 flex items-baseline justify-between gap-3 px-1 py-2">
+            <h3>{formatDayHeading(date)}</h3>
+            <span className="tabular">−{formatCurrency(sumAmounts(items.map((expense) => expense.amount)))}</span>
           </div>
           <ExpenseList expenses={items} overview={overview} />
         </section>
