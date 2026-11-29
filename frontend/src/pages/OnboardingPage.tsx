@@ -54,6 +54,7 @@ export function OnboardingPage({ invite, onInviteDismiss }: OnboardingPageProps)
   const [oidcPending, setOidcPending] = useState(false);
   // The bank confirmed the person, but no family member is linked to this VTB ID yet
   const [vtbConfirmed, setVtbConfirmed] = useState(() => getLinkToken() !== null);
+  const bankSignInIsPrimary = Boolean(oidc?.enabled && !vtbConfirmed);
   const dismissInvite = () => {
     clearInviteFromUrl();
     onInviteDismiss();
@@ -113,17 +114,19 @@ export function OnboardingPage({ invite, onInviteDismiss }: OnboardingPageProps)
                   : mode === 'login' ? 'Вход по личному ID' : 'Войти в Общий план'}
               </T>
               <div className="mt-6 space-y-3">
-                {mode === 'create' ? <CreateForm /> : mode === 'join' ? <JoinForm invite={null} />
-                  : mode === 'login' ? <LoginForm /> : (
+                {mode === 'create' ? <CreateForm /> : mode === 'join' ? <JoinForm invite={null} onUseLogin={() => setMode('login')} />
+                  : mode === 'login' ? <LoginForm onUseInvite={() => setMode('join')} /> : (
                   <>
-                    {oidc?.enabled && !vtbConfirmed && (
+                    {bankSignInIsPrimary && (
                       <Button fullWidth size="lg" icon={<Bank size={18} />} loading={oidcPending} onClick={signInWithBank}>
-                        Войти через {oidc.providerName}
+                        Войти через {oidc?.providerName ?? 'ВТБ ID'}
                       </Button>
                     )}
-                    <Button fullWidth size="lg" variant="secondary" onClick={() => setMode('create')}>Создать семью</Button>
-                    <Button fullWidth variant="ghost" onClick={() => setMode('login')}>Войти по личному ID</Button>
-                    <Button fullWidth variant="ghost" onClick={() => setMode('join')}>У меня есть приглашение</Button>
+                    <Button fullWidth size="lg" variant={bankSignInIsPrimary ? 'secondary' : 'primary'}
+                      onClick={() => setMode('create')}>Создать семью</Button>
+                    <button type="button" className="welcome-switch-link" onClick={() => setMode('login')}>
+                      Уже есть ID или приглашение? <span>Войти</span>
+                    </button>
                   </>
                 )}
               </div>
@@ -132,7 +135,7 @@ export function OnboardingPage({ invite, onInviteDismiss }: OnboardingPageProps)
           {invite && oidc?.enabled && !vtbConfirmed && (
             <Button className="mt-4" fullWidth variant="secondary" loading={oidcPending} onClick={signInWithBank}>Войти через {oidc.providerName}</Button>
           )}
-          <div className="mt-6 flex justify-center">
+          <div className="welcome-demo-action mt-6 flex justify-center">
             <Button
               variant="ghost"
               icon={<Play size={17} />}
@@ -159,7 +162,7 @@ export function OnboardingPage({ invite, onInviteDismiss }: OnboardingPageProps)
   );
 }
 
-function LoginForm() {
+function LoginForm({ onUseInvite }: { onUseInvite: () => void }) {
   const addToast = useUIStore((s) => s.addToast);
   const login = useAsyncAction(loginById);
   const [loginId, setLoginId] = useState('');
@@ -186,6 +189,9 @@ function LoginForm() {
       />
       {login.error && login.errorField !== 'loginId' && <FormError>{login.error}</FormError>}
       <Button type="submit" fullWidth size="lg" loading={login.pending}>Войти</Button>
+      <button type="button" className="welcome-switch-link" onClick={onUseInvite}>
+        У меня код приглашения
+      </button>
     </form>
   );
 }
@@ -241,10 +247,12 @@ function JoinForm({
   invite,
   onCancel,
   onJoined,
+  onUseLogin,
 }: {
   invite: string | null;
   onCancel?: () => void;
   onJoined?: () => void;
+  onUseLogin?: () => void;
 }) {
   const addToast = useUIStore((s) => s.addToast);
   const requestId = useRequestId();
@@ -335,6 +343,11 @@ function JoinForm({
       <Button type="submit" fullWidth size="lg" loading={join.pending}>
         Присоединиться
       </Button>
+      {onUseLogin && (
+        <button type="button" className="welcome-switch-link" onClick={onUseLogin}>
+          Войти по личному ID
+        </button>
+      )}
       {onCancel && (
         <Button variant="ghost" fullWidth onClick={onCancel}>
           Создать свою семью вместо этого
