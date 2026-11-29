@@ -97,7 +97,8 @@ function PeriodAnalyticsCard({ expenses, period, view, anchor, week, onPeriod, o
           title={view === 'pie' ? 'Расходы по категориям' : 'Расходы по датам'}
           subtitle={periodSubtitle(period, anchor)}
         />
-        <PeriodSpendingChart expenses={expenses} period={period} anchor={anchor} view={view} />
+        <PeriodSpendingChart expenses={expenses} period={period} anchor={anchor} view={view}
+          periodLabel={periodSubtitle(period, anchor)} />
       </div>
     </Card>
   );

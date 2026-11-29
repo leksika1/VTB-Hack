@@ -21,7 +21,7 @@ export function Avatar({ user, size = 'md' }: { user: Pick<User, 'name' | 'color
   );
 }
 
-export function CategoryIcon({ category, size = 'md', shape = 'circle' }: {
+export function CategoryIcon({ category, size = 'md', shape = 'square' }: {
   category: ExpenseCategory;
   size?: 'sm' | 'md';
   shape?: 'circle' | 'square';
@@ -31,7 +31,7 @@ export function CategoryIcon({ category, size = 'md', shape = 'circle' }: {
   const dims = size === 'sm' ? 'w-8 h-8' : 'w-10 h-10';
   return (
     <span
-      className={`${dims} ${shape === 'square' ? 'rounded-[12px]' : 'rounded-full'} inline-flex items-center justify-center shrink-0`}
+      className={`category-icon ${dims} ${shape === 'square' ? 'category-icon-square' : 'rounded-full'} inline-flex items-center justify-center shrink-0`}
       style={{ backgroundColor: cfg.softColor, color: cfg.inkColor }}
       aria-hidden
     >

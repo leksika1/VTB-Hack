@@ -30,7 +30,7 @@ function PaymentRow({ payment, paidDate, overview = false }: {
     const details = [
       formatDateShort(actualDate),
       payment.status === 'upcoming' ? formatDueIn(payment.dueDate) : 'оплачено',
-      splitLabels[payment.splitMode],
+      payment.splitMode !== 'none' ? splitLabels[payment.splitMode] : null,
       payment.recurrence !== 'once' ? recurrenceLabels[payment.recurrence] : null,
       paymentMethodLabel(payment),
     ].filter(Boolean);
@@ -42,16 +42,16 @@ function PaymentRow({ payment, paidDate, overview = false }: {
         <button type="button" className="overview-payment-main" onClick={open}
           aria-label={`Открыть платёж «${payment.title}»`}>
           <CategoryIcon category={payment.category} />
-          <span className="min-w-0 text-left">
-            <T as="span" font="Subtitle/Subtitle 2" className="block wrap-anywhere text-[15px]! font-medium! text-ink">{payment.title}</T>
+          <span className="overview-payment-copy min-w-0 text-left">
+            <T as="span" font="Subtitle/Subtitle 2" className="overview-payment-title block wrap-anywhere text-[15px]! font-medium! text-ink">{payment.title}</T>
+            <span className="overview-payment-details text-[13px] text-ink-2">{details.join(' · ')}</span>
           </span>
         </button>
         <span className="overview-payment-side">
           <T as="span" font="Subtitle/Subtitle 2" className="tabular whitespace-nowrap text-ink">{formatCurrency(payment.amount)}</T>
-          {canPay && <Button size="sm" variant="secondary" onClick={open}>Оплатить</Button>}
-          {showDetails && <Button size="sm" variant="secondary" onClick={open}>Реквизиты</Button>}
+          {canPay && <Button className="payment-action-pill" size="sm" variant="secondary" onClick={open}>Оплатить</Button>}
+          {showDetails && <Button className="payment-action-pill" size="sm" variant="secondary" onClick={open}>Реквизиты</Button>}
         </span>
-        <span className="overview-payment-details text-[13px] text-ink-2">{details.join(' · ')}</span>
       </li>
     );
   }
